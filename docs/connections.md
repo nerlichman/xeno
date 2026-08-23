@@ -1,0 +1,124 @@
+# Connections: remote tools over MCP
+
+A connection declares a remote [MCP](https://modelcontextprotocol.io) server whose tools the
+agent can discover and call. Authored tools stay the right choice for your own domain — they
+call your models and policies directly. Connections are for capabilities that already live
+behind an MCP server: an issue tracker, a docs index, an internal service.
+
+## Declaring one
+
+One file per connection under `agent/connections/`, named after the connection:
+
+```ruby
+# agent/connections/linear.rb
+Xeno.connection :linear do
+  description "Linear workspace: issues, projects, cycles, and comments."
+  transport :http, url: "https://mcp.linear.app/mcp"
+  headers { { "Authorization" => "Bearer #{ENV.fetch('LINEAR_TOKEN')}" } }
+  allow %w[search_issues get_issue create_comment]
+  approval :once
+end
+```
+
+- `description` is **required** and model-facing: `connection_search` matches against it, so
+  write it in the words the model would search for.
+- `transport :http, url:` speaks Streamable HTTP; `transport :stdio, command: [...]` spawns
+  the server as a child of this process (options: `env:`, `read_timeout:`).
+- Exactly one of `allow`/`block` filters the remote surface by bare tool name. Prefer `allow`:
+  the smallest surface that works is the safest. Omitting both exposes everything and logs a
+  boot warning.
+- A broken declaration (missing description, unknown transport, both lists) is a boot
+  diagnostic on `rake xeno:info`, never a boot failure.
+
+## Discovery, not dumping
+
+Remote tools do not join the model's toolset. Declaring any connection adds exactly two
+framework tools, however many connections and remote tools exist:
+
+- `connection_search(query)` — returns matching tools with their qualified name, description,
+  and parameter schema. Matching runs over tool names, tool descriptions, and your connection
+  `description`. Every search emits a `connection.searched` event.
+- `connection_call(tool, arguments)` — runs one discovered tool by its qualified name.
+
+Qualified names are `<connection>__<tool>` — `linear__search_issues`. The boot check refuses
+authored tools whose names would collide with a connection's namespace, and `connection_call`
+refuses tools outside the admitted (`allow`/`block`) surface.
+
+## Approvals
+
+The connection's `approval` policy gates every call through it, per underlying tool, in the
+authored-tool shape: `:always`, `:once`, `:never`, or a lambda. **The default is `:always`** —
+remote tools are someone else's code; a connection opts into less.
+
+The approval record and its events carry the qualified tool name and the model-authored
+arguments — what you approve is what runs. `:once` remembers per qualified name, per session.
+
+A lambda receives the ApprovalContext (`session`, `turn`, `tool_name` — qualified,
+`arguments`, `principal`) and may decide without a human:
+
+```ruby
+approval ->(ctx) do
+  case
+  when ctx.tool_name.end_with?("__delete_issue") then true      # park for a human
+  when ctx.arguments["dry_run"]                  then :approve  # run without asking
+  else :deny                                                    # settle as denied, no human
+  end
+end
+```
+
+`:approve`/`:deny` decide automatically; any other truthy return parks for a human, falsy
+runs. These returns work in authored-tool approval lambdas too.
+
+**Treat `ctx.arguments` as untrusted.** The schema belongs to the remote server, so read
+nested fields defensively (`dig`, explicit casts) — a malicious or buggy server can declare
+one shape and the model can send another.
+
+## Auth
+
+`headers { ... }` and `auth { ... }` (a bearer token) resolve fresh on every connection
+attempt and live only in the transport — never persisted, never in an event payload, never
+shown to the model. Source them from ENV or your credential store.
+
+Interactive OAuth consent is not in this release; the `auth` block is the seam where it will
+land.
+
+## Durability
+
+Nothing about a connection is serialized into session state. The client lives per process and
+connects on first use; a parked session holds no connection at all, and a resume in a fresh
+process re-discovers and reconnects on its own. `:stdio` children die with the process —
+parking or killing a worker orphans nothing.
+
+The park → crash → resume arc holds for connection calls exactly as for authored tools: the
+approval is a database row, and `tools/call` runs exactly once, in whichever process resumes
+the turn.
+
+## Errors
+
+Every failure — server down or unreachable, HTTP 401, unknown tool, arguments failing the
+server's schema, a tool body raising server-side — becomes an error tool result the model can
+read and recover from. It never crashes the turn. A transport error drops the process-wide
+client and retries once on a fresh connection before giving up.
+
+Remote tools whose schemas fail JSON Schema meta-validation are skipped at discovery with a
+logged warning (a foreign server's garbage must not become a provider 400 that fails your
+turn).
+
+## Approval cards
+
+Connection tools get a generic card: the qualified name with the first scalar arguments as
+the label, the full arguments pretty-printed as the preview. Authored tools can do better —
+see `Xeno::Tool.label`/`.preview`.
+
+## Large results
+
+There is deliberately no result-transform hook: a connection returns what the server returns.
+When a remote tool floods the context, narrow it at the server, or author a wrapper tool that
+stores the payload outside the model's context and projects the fields you need — then
+`block` the original.
+
+## Not yet
+
+Planned but not in this release: interactive OAuth (park-for-consent), app-owned argument
+injection (removing app-controlled fields from the model-facing schema and injecting them at
+execution), and serving *this* agent as an MCP server.

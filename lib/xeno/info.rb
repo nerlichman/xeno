@@ -33,6 +33,20 @@ module Xeno
         lines << "  (none — add agent/tools/*.rb)"
       end
 
+      if definition.connections.any?
+        lines << ""
+        lines << "Connections (#{definition.connections.size} — remote tools via connection_search/connection_call):"
+        width = definition.connections.keys.map(&:length).max
+        definition.connections.each do |connection_name, connection|
+          surface =
+            if connection.allow then "allow: #{connection.allow.join(', ')}"
+            elsif connection.block then "block: #{connection.block.join(', ')}"
+            else "full surface"
+            end
+          lines << "  #{connection_name.ljust(width)}  #{connection.transport}  approval: #{connection.approval.is_a?(Proc) ? 'lambda' : connection.approval}  (#{surface})  — #{connection.description}"
+        end
+      end
+
       if definition.schedules.any?
         lines << ""
         lines << "Schedules (#{definition.schedules.size}):"

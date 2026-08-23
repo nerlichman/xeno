@@ -5,7 +5,8 @@ module Xeno
   # anything misplaced or broken. Discovery never raises — a broken agent directory yields a
   # definition whose diagnostics say exactly what is wrong (surfaced by `rake xeno:info`).
   class AgentDefinition
-    SLOT_DIRS = %w[tools skills channels schedules hooks lib].freeze
+    SLOT_DIRS = %w[tools skills channels schedules hooks lib connections].freeze
+    RESERVED_TOOL_NAMES = %w[ask_question connection_search connection_call].freeze
     TOOL_SLUG = /\A[a-z][a-z0-9_]*\z/
 
     Diagnostic = Struct.new(:level, :message) do
@@ -18,7 +19,7 @@ module Xeno
     InstructionContext = Struct.new(:session, :principal, keyword_init: true)
 
     attr_reader :root, :name, :config, :instructions, :dynamic_instructions,
-                :tools, :schedules, :channels, :hooks, :diagnostics
+                :tools, :schedules, :channels, :hooks, :connections, :diagnostics
 
     # Builds the definition for the app's agent root. `resolver` maps a tool file's camelized
     # basename to its constant; the default asks Zeitwerk (via const_get on Xeno::Tools) and is only
@@ -38,6 +39,7 @@ module Xeno
       @schedules = {}
       @channels = {}
       @hooks = {}
+      @connections = {}
       @diagnostics = []
     end
 
@@ -53,6 +55,8 @@ module Xeno
       discover_schedules
       discover_channels
       discover_hooks
+      discover_connections
+      check_reserved_tool_names
       report_misplaced_files
       self
     end
@@ -250,6 +254,62 @@ module Xeno
             warn_diag "hooks/#{file.basename}: #{event_type.inspect} is not in the event vocabulary (typo?) — it will never fire"
           end
           (hooks[event_type] ||= []).concat(handlers)
+        end
+      end
+    end
+
+    # agent/connections/*.rb — MCP server declarations (`Xeno.connection :name do … end`). The
+    # filename must match the declared name, same rule as tools. A declaration with problems is a
+    # boot diagnostic, never a boot failure.
+    def discover_connections
+      dir = root.join("connections")
+      return unless dir.directory?
+
+      dir.glob("*.rb").sort.each do |file|
+        slug = file.basename(".rb").to_s
+
+        unless slug.match?(TOOL_SLUG)
+          error "connections/#{file.basename}: invalid connection name #{slug.inspect} (want snake_case)"
+          next
+        end
+
+        connection = begin
+          Xeno.capture_connection { load file.to_s }
+        rescue StandardError, SyntaxError => e
+          error "connections/#{file.basename}: failed to load: #{e.class}: #{e.message}"
+          next
+        end
+
+        unless connection
+          error "connections/#{file.basename}: expected it to call Xeno.connection :#{slug}"
+          next
+        end
+        unless connection.name == slug
+          error "connections/#{file.basename}: declares #{connection.name.inspect} — the filename must match"
+          next
+        end
+
+        connection.problems.each { |problem| error "connections/#{file.basename}: #{problem}" }
+        connection.warnings.each { |warning| warn_diag "connections/#{file.basename}: #{warning}" }
+        next if connection.problems.any?
+
+        connections[slug] = connection
+      end
+    end
+
+    # Qualified names (<connection>__<tool>) must stay unambiguous, and the framework's own tool
+    # names must stay the framework's.
+    def check_reserved_tool_names
+      tools.each_key do |slug|
+        if RESERVED_TOOL_NAMES.include?(slug)
+          error "tools/#{slug}.rb: #{slug} is a built-in tool name — rename the file"
+        end
+
+        connections.each_key do |connection_name|
+          prefix = "#{connection_name}#{Connection::SEPARATOR}"
+          if slug.start_with?(prefix)
+            error "tools/#{slug}.rb: #{prefix}* is reserved for the #{connection_name} connection's remote tools — rename the file"
+          end
         end
       end
     end

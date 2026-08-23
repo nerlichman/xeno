@@ -10,6 +10,17 @@ feedback.
 
 ### Added
 
+- MCP connections: `agent/connections/<name>.rb` declares a remote MCP server
+  (Streamable HTTP or stdio, official `mcp` gem pinned `~> 1.3`). Remote tools
+  stay out of the toolset — the model discovers them with the built-in
+  `connection_search` tool and runs them with `connection_call` under
+  `<connection>__<tool>` names. Connection-level approval policies gate every
+  call (default `:always`), the approval record carries the qualified name and
+  the model-authored arguments, and nothing about a connection is serialized:
+  a resumed session reconnects on first use. Guide: docs/connections.md.
+- Approval lambdas (authored tools and connections) may return `:approve` or
+  `:deny` to decide without a human; any other truthy return parks as before.
+- New event `connection.searched` (query + hits).
 - Tools can describe their calls for approval cards: `self.label(arguments)`
   (one line) and `self.preview(arguments)` (markdown). The dev UI renders
   both — clamped, escaped, with the raw arguments kept visible as the record

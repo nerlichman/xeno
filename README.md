@@ -99,6 +99,23 @@ GET  /agent/v1/health
 
 Events are append-only rows with a per-session index. The stream endpoint serves Server-Sent Events (SSE) or NDJSON (`?format=ndjson`) and replays from any cursor (`?start_index=N`); the same table is your audit log.
 
+## Connections
+
+A connection declares a remote MCP server whose tools the agent can discover and call:
+
+```ruby
+# agent/connections/linear.rb
+Xeno.connection :linear do
+  description "Linear workspace: issues, projects, cycles, and comments."
+  transport :http, url: "https://mcp.linear.app/mcp"
+  headers { { "Authorization" => "Bearer #{ENV.fetch('LINEAR_TOKEN')}" } }
+  allow %w[search_issues get_issue create_comment]
+  approval :once
+end
+```
+
+Remote tools stay out of the model's toolset: the model finds them with the built-in `connection_search` tool and runs them with `connection_call` as `linear__search_issues`, so the context stays small however many connections you declare. The connection's `approval` policy (default `:always`) gates every call with the same parking machinery as authored tools — the approval record carries the qualified tool name and the model's arguments, and a resumed session reconnects on its own. [docs/connections.md](docs/connections.md) has the full guide.
+
 ## Slack
 
 Two credentials and the agent answers mentions in threads:

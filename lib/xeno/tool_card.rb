@@ -16,11 +16,32 @@ module Xeno
     def self.for(tool_name, arguments, definition: Xeno.definition)
       args = (arguments || {}).with_indifferent_access
       tool_class = definition.tools[tool_name.to_s]
+      return connection_card(tool_name, args) if tool_class.nil? && connection_tool?(tool_name, definition)
 
       label = ask(tool_class, :label, args, tool_name)
       label = "#{tool_name}(#{args.to_json})" if label.blank?
       new(label: clamp_line(label), preview: clamp_block(ask(tool_class, :preview, args, tool_name)))
     end
+
+    # Remote tools have no authored class; matching is by declared connection name only — a card
+    # must never open a network connection.
+    def self.connection_tool?(tool_name, definition)
+      definition.respond_to?(:connections) &&
+        definition.connections.keys.any? { |name| tool_name.to_s.start_with?("#{name}#{Connection::SEPARATOR}") }
+    end
+    private_class_method :connection_tool?
+
+    # The generic MCP card: the qualified name with the first scalar arguments, and the full
+    # arguments pretty-printed as the preview.
+    def self.connection_card(tool_name, args)
+      scalars = args.reject { |_k, v| v.is_a?(Hash) || v.is_a?(Array) }
+                    .first(2).map { |key, value| "#{key}: #{value.inspect}" }.join(", ")
+      new(
+        label: clamp_line("#{tool_name}(#{scalars})"),
+        preview: clamp_block("```json\n#{JSON.pretty_generate(args)}\n```")
+      )
+    end
+    private_class_method :connection_card
 
     # A card must never break the surface that renders it.
     def self.ask(tool_class, question, args, tool_name)

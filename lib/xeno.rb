@@ -9,6 +9,8 @@ require "xeno/agent_config"
 require "xeno/agent_definition"
 require "xeno/tool"
 require "xeno/tool_card"
+require "xeno/connection"
+require "xeno/connections"
 require "xeno/ask_question"
 require "xeno/approval_context"
 require "xeno/inputs"
@@ -73,6 +75,25 @@ module Xeno
 
     def captured_instructions # :nodoc:
       @captured_instructions
+    end
+
+    # The agent/connections/<name>.rb entry point — declares a remote MCP server whose tools the
+    # agent can discover (connection_search) and call (connection_call):
+    #
+    #   Xeno.connection :linear do
+    #     description "Linear workspace: issues, projects, cycles, and comments."
+    #     transport :http, url: "https://mcp.linear.app/mcp"
+    #     approval :once
+    #   end
+    #
+    def connection(name, &block)
+      @captured_connection = Connection.new(name, &block)
+    end
+
+    def capture_connection # :nodoc: loader bookkeeping around `load connections/*.rb`
+      @captured_connection = nil
+      yield
+      @captured_connection
     end
 
     # The agent/hooks/*.rb entry point — observe-only handlers for stream events (any type from the

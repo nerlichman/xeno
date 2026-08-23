@@ -127,6 +127,7 @@ retry). Re-emission after a replayed step appends new indexes — consumers dedu
 session.started  turn.started    message.received
 step.started     step.completed  step.failed
 actions.requested action.result  input.requested
+connection.searched
 reasoning.completed message.completed
 compaction.requested compaction.completed
 budget.exceeded
@@ -134,7 +135,10 @@ turn.completed   turn.failed     turn.cancelled
 session.waiting  session.completed session.failed
 ```
 
-Notes: `step.failed` fires when a tool raises (the error becomes the action result);
+Notes: `connection.searched` fires on every `connection_search` call (query + hits); calls to
+remote tools are ordinary tool calls — the action rows and events carry the qualified
+`<connection>__<tool>` name (see [connections.md](connections.md)).
+`step.failed` fires when a tool raises (the error becomes the action result);
 `session.completed` fires on `reset` (the only session-terminal transition);
 `session.failed` is reserved — nothing emits it yet. Live streaming deltas are not
 part of this release — `message.completed` is the durable completion signal.

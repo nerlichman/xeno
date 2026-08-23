@@ -9,6 +9,7 @@ module Xeno
       session.started turn.started message.received
       step.started step.completed step.failed
       actions.requested action.result input.requested
+      connection.searched
       reasoning.completed message.completed
       compaction.requested compaction.completed
       budget.exceeded

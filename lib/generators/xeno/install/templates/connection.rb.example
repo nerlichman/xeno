@@ -1,0 +1,29 @@
+# A connection declares a remote MCP server whose tools the agent can discover and call.
+# To activate: rename this file to <connection_name>.rb (the filename must match the declared
+# name) and adjust. Full guide: docs/connections.md in the xeno gem (`bundle show xeno`).
+#
+# The model does NOT see remote tools directly — it finds them with the built-in
+# connection_search tool (your `description` is what it searches) and runs them with
+# connection_call as <connection>__<tool>, e.g. linear__search_issues.
+
+Xeno.connection :linear do
+  # Written for the model: what this server offers, in the words the model would search for.
+  description "Linear workspace: issues, projects, cycles, and comments."
+
+  transport :http, url: "https://mcp.linear.app/mcp"
+  # ...or a local server as a child process:
+  # transport :stdio, command: ["npx", "-y", "@example/mcp-server"]
+
+  # Secrets resolve fresh on every connection attempt and are never persisted or shown to the
+  # model. `auth` sends a bearer token; `headers` sets anything else.
+  headers { { "Authorization" => "Bearer #{ENV.fetch('LINEAR_TOKEN')}" } }
+
+  # The smallest surface that works. Exactly one of allow/block; omitting both exposes every
+  # remote tool (with a boot warning).
+  allow %w[search_issues get_issue create_comment]
+
+  # Gates every call through this connection: :always (default — remote tools are someone
+  # else's code), :once, :never, or a lambda that can decide without a human:
+  # approval ->(ctx) { ctx.tool_name.end_with?("create_comment") ? :approve : true }
+  approval :once
+end

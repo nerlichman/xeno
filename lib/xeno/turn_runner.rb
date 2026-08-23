@@ -107,7 +107,16 @@ module Xeno
     # re-applies them from the definition before the first to_llm build (which with_tools triggers).
     def prepare_chat
       @chat.apply_runtime_options!(definition.config.model_options)
-      @chat.with_tools(Xeno::AskQuestion, *definition.tool_classes)
+      @chat.with_tools(Xeno::AskQuestion, *definition.tool_classes, *connection_tools)
+    end
+
+    # connection_search/connection_call join the toolset only when the agent declares connections.
+    def connection_tools
+      if definition.respond_to?(:connections) && definition.connections.any?
+        Connections.framework_tools
+      else
+        []
+      end
     end
 
     # A cancellation flag set before this turn claimed targeted work that no longer exists; clear
@@ -180,7 +189,7 @@ module Xeno
 
       calls.each do |call|
         kind = call.name == "ask_question" ? "question" : "tool"
-        action = Action.record!(turn, call, kind: kind)
+        action = record_action(call, kind)
 
         next if replay_completed_action(action, call)
         next if replay_denied_action(action, call)
@@ -194,10 +203,12 @@ module Xeno
         else # pending
           if kind == "question"
             blocking << request_input(action, call)
-          elsif approval_required?(call)
-            blocking << request_input(action, call)
           else
-            execute_action(action, call)
+            case approval_decision(action, call)
+            when :park then blocking << request_input(action, call)
+            when :deny then deny_action(action, call)
+            else execute_action(action, call)
+            end
           end
         end
       end
@@ -205,25 +216,71 @@ module Xeno
       raise Xeno::Parked.new(actions: blocking) if blocking.any?
     end
 
-    def approval_required?(call)
-      tool_class = definition.tools[call.name]
-      return false unless tool_class.respond_to?(:approval)
-
-      # A tool declaring RubyLLM's requires_approval without a xeno policy gets the gate. An
-      # explicit xeno policy, even :never, wins.
-      if tool_class.respond_to?(:approval_declared?) && !tool_class.approval_declared? &&
-         tool_class.respond_to?(:requires_approval?) && tool_class.requires_approval?
-        return true
-      end
-
-      policy = tool_class.approval
-      case policy
-      when :never, nil then false
-      when :always then true
-      when :once then !previously_approved?(call.name)
-      when Proc then !!policy.call(approval_context(call))
+    # Connection calls are recorded under the remote tool's qualified name with the
+    # model-authored arguments — the approval record and the events say what actually runs.
+    def record_action(call, kind)
+      if connection_call?(call) && (qualified = wrapped_tool_name(call))
+        Action.record!(turn, call, kind: kind, tool_name: qualified, input: wrapped_arguments(call))
       else
-        raise Xeno::Error, "unknown approval policy #{policy.inspect} on #{tool_class}"
+        Action.record!(turn, call, kind: kind)
+      end
+    end
+
+    def connection_call?(call)
+      call.name == Connections::ConnectionCall.tool_name &&
+        definition.respond_to?(:connections) && definition.connections.any?
+    end
+
+    def wrapped_tool_name(call)
+      arguments = call.arguments
+      arguments.is_a?(Hash) ? (arguments["tool"] || arguments[:tool]).presence : nil
+    end
+
+    def wrapped_arguments(call)
+      arguments = call.arguments
+      inner = arguments.is_a?(Hash) ? (arguments["arguments"] || arguments[:arguments]) : nil
+      inner.is_a?(Hash) ? inner : {}
+    end
+
+    # Where a pending gated call goes: :run (execute now), :park (wait for a human), or :deny
+    # (settle with a denial, no human). A connection call is gated by its connection's policy
+    # under the qualified name; an authored tool by its own.
+    def approval_decision(action, call)
+      if connection_call?(call)
+        connection, = Connections.resolve(definition, action.tool_name)
+        return :run unless connection # execution answers with an unknown-tool error
+
+        decide(connection.approval, action)
+      else
+        tool_class = definition.tools[call.name]
+        return :run unless tool_class.respond_to?(:approval)
+
+        # A tool declaring RubyLLM's requires_approval without a xeno policy gets the gate. An
+        # explicit xeno policy, even :never, wins.
+        if tool_class.respond_to?(:approval_declared?) && !tool_class.approval_declared? &&
+           tool_class.respond_to?(:requires_approval?) && tool_class.requires_approval?
+          return :park
+        end
+
+        decide(tool_class.approval, action)
+      end
+    end
+
+    # A lambda may answer :approve/:deny to decide without a human; any other truthy return
+    # parks, falsy runs.
+    def decide(policy, action)
+      case policy
+      when :never, nil then :run
+      when :always then :park
+      when :once then previously_approved?(action.tool_name) ? :run : :park
+      when Proc
+        case result = policy.call(approval_context(action))
+        when :approve then :run
+        when :deny then :deny
+        else result ? :park : :run
+        end
+      else
+        raise Xeno::Error, "unknown approval policy #{policy.inspect}"
       end
     end
 
@@ -237,10 +294,12 @@ module Xeno
             .exists?
     end
 
-    def approval_context(call)
+    # Connection calls carry the qualified name and the model-authored arguments — the same
+    # values the action row records.
+    def approval_context(action)
       ApprovalContext.new(
         session: session, turn: turn,
-        tool_name: call.name, arguments: call.arguments,
+        tool_name: action.tool_name, arguments: action.input,
         principal: session.principal
       )
     end
@@ -252,10 +311,26 @@ module Xeno
         action_id: action.id,
         call_id: call.id,
         kind: action.kind,
-        tool: call.name,
-        arguments: call.arguments
+        tool: action.tool_name,
+        arguments: action.input
       })
       action
+    end
+
+    # A policy that answers :deny settles the call in place: denial recorded, result injected,
+    # no human in the loop. The model reads it like any user denial.
+    def deny_action(action, call)
+      content = JSON.generate({ denied: true, reason: "denied by approval policy" })
+      turn.heartbeat!(token)
+      ActiveRecord::Base.transaction do
+        action.update!(status: "denied", output: { "content" => content },
+                       resolved_at: Time.current, resolved_by: { "policy" => "auto" })
+        inject_result(call, content)
+      end
+      Inputs.mirror_decision(action, "denied")
+      session.emit("action.result", {
+        turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "denied"
+      })
     end
 
     def replay_denied_action(action, call)
@@ -265,7 +340,7 @@ module Xeno
         content = action.output&.fetch("content", nil) || JSON.generate({ denied: true })
         inject_result(call, content)
         session.emit("action.result", {
-          turn_id: turn.id, call_id: call.id, tool: call.name, status: "denied"
+          turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "denied"
         })
       end
       true
@@ -283,7 +358,7 @@ module Xeno
       unless answered?(call)
         inject_result(call, action.output&.fetch("content", nil).to_s)
         session.emit("action.result", {
-          turn_id: turn.id, call_id: call.id, tool: call.name, status: "completed"
+          turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "completed"
         })
       end
       true
@@ -293,7 +368,7 @@ module Xeno
     # every retry would re-execute it. The exception becomes an error tool result the model can
     # recover from, and the failed action replays like any other checkpoint.
     def execute_action(action, call)
-      tool_class = definition.tools[call.name]
+      tool_class = definition.tools[call.name] || framework_tools[call.name]
       failure = nil
       content =
         if tool_class
@@ -303,9 +378,10 @@ module Xeno
             JSON.generate({ error: "invalid arguments for #{call.name}", details: argument_errors })
           else
             begin
-              result = ActiveSupport::Notifications.instrument("xeno.action", turn_id: turn.id, tool: call.name) do
+              result = ActiveSupport::Notifications.instrument("xeno.action", turn_id: turn.id, tool: action.tool_name) do
                 tool = tool_class.new
                 tool.session = session
+                tool.definition = definition if tool.respond_to?(:definition=)
                 with_heartbeat { tool.call(arguments, tool_call: call) }
               end
               stringify_result(result)
@@ -324,11 +400,15 @@ module Xeno
         inject_result(call, content)
       end
       if failure
-        session.emit("step.failed", { turn_id: turn.id, tool: call.name, error: failure.message })
+        session.emit("step.failed", { turn_id: turn.id, tool: action.tool_name, error: failure.message })
       end
       session.emit("action.result", {
-        turn_id: turn.id, call_id: call.id, tool: call.name, status: failure ? "failed" : "completed"
+        turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: failure ? "failed" : "completed"
       })
+    end
+
+    def framework_tools
+      @framework_tools ||= connection_tools.index_by(&:tool_name)
     end
 
     # A failed action is a checkpoint too: the recorded error result is injected on replay — the
@@ -339,7 +419,7 @@ module Xeno
       unless answered?(call)
         inject_result(call, action.output&.fetch("content", nil).to_s)
         session.emit("action.result", {
-          turn_id: turn.id, call_id: call.id, tool: call.name, status: "failed"
+          turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "failed"
         })
       end
       true

@@ -1,0 +1,243 @@
+# frozen_string_literal: true
+
+require "mcp"
+require "json_schemer"
+
+module Xeno
+  # = Connections
+  #
+  # A connection declares a remote MCP server whose tools the agent can discover and call.
+  # Each connection is a file under agent/connections/, named after the connection:
+  #
+  #   # agent/connections/linear.rb
+  #   Xeno.connection :linear do
+  #     description "Linear workspace: issues, projects, cycles, and comments."
+  #     transport :http, url: "https://mcp.linear.app/mcp"
+  #     headers { { "Authorization" => "Bearer #{ENV.fetch('LINEAR_TOKEN')}" } }
+  #     allow %w[search_issues get_issue create_comment]
+  #     approval :once
+  #   end
+  #
+  # Remote tools do not join the model's toolset. The model finds them with the built-in
+  # connection_search tool — the +description+ is what it searches, so write it for the model —
+  # and runs them with connection_call under the name <connection>__<tool>.
+  #
+  # Nothing about a connection is serialized: the client lives per process, connects on first
+  # use, and a resumed session in a fresh process re-discovers and reconnects on its own.
+  class Connection
+    SEPARATOR = "__"
+
+    # One remote tool as discovered and admitted: bare and qualified names, the model-facing
+    # description, and the server's JSON Schema (passed to the model verbatim).
+    DiscoveredTool = Struct.new(:connection_name, :name, :description, :input_schema, keyword_init: true) do
+      def qualified_name = "#{connection_name}#{SEPARATOR}#{name}"
+    end
+
+    attr_reader :name
+
+    def initialize(name, &block)
+      @name = name.to_s
+      @description = nil
+      @transport_kind = nil
+      @transport_options = {}
+      @headers_block = nil
+      @auth_block = nil
+      @allow = nil
+      @block = nil
+      @approval = nil
+      instance_eval(&block) if block
+    end
+
+    # The model-facing routing signal: connection_search matches against it, so it should say
+    # what the server offers in the model's terms. Required.
+    def description(text = nil)
+      @description = text unless text.nil?
+      @description
+    end
+
+    # Where the server lives:
+    #
+    #   transport :http, url: "https://mcp.example.com/mcp"
+    #   transport :stdio, command: ["npx", "-y", "@example/mcp-server"]
+    #
+    # +:stdio+ spawns the command as a child of this process; it dies with the process, which is
+    # exactly right — a parked session holds no connection.
+    def transport(kind = nil, **options)
+      unless kind.nil?
+        @transport_kind = kind.to_sym
+        @transport_options = options
+      end
+      @transport_kind
+    end
+
+    # A block returning extra HTTP headers, resolved fresh on every connection attempt and never
+    # persisted, logged, or shown to the model:
+    #
+    #   headers { { "Authorization" => "Bearer #{ENV.fetch('TOKEN')}" } }
+    #
+    def headers(&block)
+      @headers_block = block if block
+      @headers_block
+    end
+
+    # A block returning a bearer token (usually from ENV), sent as the Authorization header.
+    # Same resolution rules as +headers+; the two compose, +auth+ winning on Authorization.
+    def auth(&block)
+      @auth_block = block if block
+      @auth_block
+    end
+
+    # The only remote tools admitted, by bare name. Prefer this to +block+: the smallest
+    # surface that works is the safest. Exactly one of allow/block may be declared.
+    def allow(names = nil)
+      @allow = Array(names).map(&:to_s) unless names.nil?
+      @allow
+    end
+
+    # Remote tools excluded by bare name; everything else is admitted.
+    def block(names = nil)
+      @block = Array(names).map(&:to_s) unless names.nil?
+      @block
+    end
+
+    # The approval policy gating every call through this connection, in the authored-tool shape:
+    # :never, :once, :always, or a lambda receiving an ApprovalContext whose tool_name is the
+    # qualified name and whose arguments are the model-authored arguments. The lambda may return
+    # :approve or :deny to decide without a human, or truthy/falsy to park/skip the gate.
+    #
+    # Defaults to :always — remote tools are someone else's code; a connection opts into less.
+    def approval(policy = nil)
+      @approval = policy unless policy.nil?
+      @approval || :always
+    end
+
+    # Declaration problems that stop this connection from loading (surfaced as boot diagnostics).
+    def problems
+      problems = []
+      problems << "description is required (connection_search routes on it)" if @description.to_s.strip.empty?
+      problems.concat(transport_problems)
+      problems << "declare allow OR block, not both" if @allow && @block
+      problems
+    end
+
+    def warnings
+      if @allow.nil? && @block.nil?
+        [ "no allow/block list — every remote tool is exposed; prefer an allow list" ]
+      else
+        []
+      end
+    end
+
+    # -- runtime -------------------------------------------------------------------------------
+
+    # The admitted remote tools, discovered on first use in this process and memoized. Tools
+    # whose schema fails JSON Schema meta-validation are skipped with a warning — a foreign
+    # server's garbage must not become a provider 400.
+    def tools
+      Connections.pool.tools(self)
+    end
+
+    def find_tool(bare_name)
+      tools.find { |tool| tool.name == bare_name }
+    end
+
+    # Calls a remote tool and returns model-readable content. A transport-shaped failure drops
+    # the process-wide client and retries once on a fresh connection; the second failure raises
+    # (connection_call converts it into an error tool result).
+    def call_tool(bare_name, arguments)
+      reconnected = false
+      begin
+        response = Connections.pool.client(self).call_tool(name: bare_name, arguments: arguments)
+        format_result(response)
+      rescue MCP::Client::RequestHandlerError
+        raise if reconnected
+
+        reconnected = true
+        Connections.pool.drop(name)
+        retry
+      end
+    end
+
+    def discover_tools(client) # :nodoc: called by the pool under its lock
+      client.tools.filter_map do |tool|
+        next unless admitted?(tool.name)
+
+        unless valid_schema?(tool.input_schema)
+          Rails.logger.warn "xeno: connection #{name}: tool #{tool.name} has an invalid schema — skipped"
+          next
+        end
+
+        DiscoveredTool.new(
+          connection_name: name, name: tool.name,
+          description: tool.description.to_s, input_schema: tool.input_schema
+        )
+      end
+    end
+
+    def build_client # :nodoc:
+      case @transport_kind
+      when :http
+        MCP::Client.new(transport: MCP::Client::HTTP.new(url: @transport_options[:url], headers: resolved_headers))
+      when :stdio
+        command = Array(@transport_options[:command]).map(&:to_s)
+        transport = MCP::Client::Stdio.new(
+          command: command.first, args: command.drop(1),
+          env: @transport_options[:env], read_timeout: @transport_options.fetch(:read_timeout, 30)
+        )
+        MCP::Client.new(transport: transport)
+      end.tap(&:connect)
+    end
+
+    # The pool rebuilds the client when the declaration changed underneath it (dev reload).
+    def fingerprint # :nodoc:
+      [ @transport_kind, @transport_options ]
+    end
+
+    private
+
+    def transport_problems
+      case @transport_kind
+      when :http
+        @transport_options[:url].to_s.empty? ? [ "transport :http needs url:" ] : []
+      when :stdio
+        Array(@transport_options[:command]).empty? ? [ "transport :stdio needs command:" ] : []
+      when nil
+        [ "transport is required (:http, url: … or :stdio, command: […])" ]
+      else
+        [ "unknown transport #{@transport_kind.inspect} (want :http or :stdio)" ]
+      end
+    end
+
+    def admitted?(bare_name)
+      return @allow.include?(bare_name) if @allow
+      return !@block.include?(bare_name) if @block
+
+      true
+    end
+
+    def valid_schema?(schema)
+      schema.is_a?(Hash) && JSONSchemer.valid_schema?(schema)
+    rescue StandardError
+      false
+    end
+
+    # Secrets resolve fresh per connection attempt and live only in the transport.
+    def resolved_headers
+      headers = @headers_block ? @headers_block.call.to_h : {}
+      headers = headers.merge("Authorization" => "Bearer #{@auth_block.call}") if @auth_block
+      headers
+    end
+
+    # The result content, flattened for the model: text parts joined, anything else as JSON.
+    # A server-declared error (isError) becomes an error payload the model can read.
+    def format_result(response)
+      result = response.is_a?(Hash) ? (response["result"] || {}) : {}
+      content = Array(result["content"]).map { |part| part["text"] || part.to_json }.join("\n")
+      content = JSON.generate(result["structuredContent"]) if content.empty? && result["structuredContent"]
+
+      return { error: content.presence || "tool error" } if result["isError"]
+
+      content.presence || JSON.generate(result)
+    end
+  end
+end

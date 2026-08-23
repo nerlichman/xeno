@@ -68,6 +68,13 @@ when "new"
 
   FileUtils.touch(File.join(root, "agent", "tools", ".keep"))
 
+  # Same example the mounted-mode generator ships: rename to <name>.rb to activate.
+  FileUtils.mkdir_p(File.join(root, "agent", "connections"))
+  FileUtils.cp(
+    File.expand_path("../lib/generators/xeno/install/templates/connection.rb.example", __dir__),
+    File.join(root, "agent", "connections", "connection.rb.example")
+  )
+
   File.write(File.join(root, "AGENTS.md"), <<~AGENTS)
     # xeno agent app
 
@@ -92,6 +99,7 @@ when "new"
 
     - `agent/instructions.md` — the always-on system prompt.
     - `agent/agent.rb` — model choice and provider keys (loaded from .env).
+    - `agent/connections/` — remote MCP servers the agent can reach (one file per connection; see the .example there and docs/connections.md in the gem).
 
     Do not unpin, bump, or remove the `ruby_llm` git ref in the Gemfile: xeno is built against that exact commit, and both upstream main and the released gem are incompatible. The pin goes away at RubyLLM v2 GA.
 
@@ -104,7 +112,7 @@ when "new"
 
   puts <<~DONE
     created #{name}/
-      agent/            your agent: agent.rb, instructions.md, tools/
+      agent/            your agent: agent.rb, instructions.md, tools/, connections/
       AGENTS.md         points coding agents at the gem's docs (CLAUDE.md includes it)
       Gemfile
       config.ru

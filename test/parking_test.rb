@@ -260,6 +260,48 @@ class ParkingTest < ActiveSupport::TestCase
     assert_equal :parked, Xeno::TurnRunner.new(guest_turn, definition: definition).run
   end
 
+  test "a lambda may answer :approve or :deny and no human is consulted" do
+    decider = Class.new(Xeno::Tool) do
+      def self.tool_name = "decider"
+      description "Auto-decided."
+      parameter :amount, type: :integer, description: "Amount"
+      approval ->(ctx) { ctx.arguments["amount"].to_i > 100 ? :deny : :approve }
+
+      class << self
+        attr_accessor :executions
+      end
+
+      def execute(amount:)
+        self.class.executions = self.class.executions.to_i + 1
+        { ok: amount }
+      end
+    end
+    script = ->(amount) do
+      lambda do |body|
+        if FakeLLM.tool_result?(body)
+          FakeLLM.text("done")
+        else
+          FakeLLM.tool_call("decider", { amount: amount }, id: "call_decide_#{amount}")
+        end
+      end
+    end
+    definition = TestDefinition.new(tools: { "decider" => decider })
+
+    start_fake_llm(&script.call(50))
+    _session, approved_turn = start_session(definition)
+    assert_equal :completed, Xeno::TurnRunner.new(approved_turn, definition: definition).run
+    assert_equal 1, decider.executions
+    assert_equal "completed", approved_turn.actions.sole.status
+
+    start_fake_llm(&script.call(5000))
+    _session, denied_turn = start_session(definition)
+    assert_equal :completed, Xeno::TurnRunner.new(denied_turn, definition: definition).run
+    assert_equal 1, decider.executions, "a :deny return must not execute the tool"
+    action = denied_turn.actions.sole
+    assert_equal "denied", action.status
+    assert_equal({ "policy" => "auto" }, action.resolved_by)
+  end
+
   test "mixed batch: ungated executes, gated parks, resume replays without re-running" do
     start_fake_llm do |body|
       if FakeLLM.tool_result_count(body) >= 2
