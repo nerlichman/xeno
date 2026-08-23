@@ -54,3 +54,49 @@ Per-agent override in `agent.rb`: `limits input_tokens:, output_tokens:`
 | Setting | Default | Meaning |
 |---|---|---|
 | `stopping_check` | `nil` | Lambda: "is the worker shutting down?" — probed between steps; a true return releases the claim and re-enqueues. `nil` asks the queue adapter. |
+
+## Standalone concurrency
+
+Standalone mode (`xeno server`) runs Solid Queue inside the one Puma process and
+writes its worker config to `storage/queue.yml` at boot, so the turn ceiling is
+visible and tunable instead of Solid Queue's silent default of 3 threads:
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `XENO_TURN_CONCURRENCY` | `10` | How many turns run at once (Solid Queue worker threads). |
+| `RAILS_MAX_THREADS` | `5` | Puma web threads. |
+
+The SQLite connection pool is sized to match automatically: two connections per
+concurrent turn (the job thread and its heartbeat beater), one per web thread,
+plus headroom for Solid Queue's own machinery.
+
+An app that ships its own `config/queue.yml`, or sets `SOLID_QUEUE_CONFIG`,
+keeps full control — the gem then writes nothing.
+
+### Fiber workers (opt-in, high fan-out)
+
+Solid Queue 1.7 can run executions as fibers on one reactor thread, and nothing
+in the turn path blocks the reactor — hundreds of parked-on-IO turns cost one
+thread. It changes execution-state isolation for the whole app, so it stays
+opt-in. Three steps:
+
+1. Add `gem "async"` to the Gemfile.
+2. Ship a `config/queue.yml` with `fibers:` instead of `threads:`:
+
+   ```yaml
+   development:
+     workers:
+       - queues: "*"
+         fibers: 48
+     dispatchers:
+       - polling_interval: 1
+   ```
+
+3. Set the isolation level in `config.ru`, before requiring xeno:
+
+   ```ruby
+   ActiveSupport::IsolatedExecutionState.isolation_level = :fiber
+   ```
+
+Solid Queue validates the isolation level at supervisor start, so a missing
+step 3 fails loudly rather than corrupting anything.

@@ -10,6 +10,11 @@ feedback.
 
 ### Added
 
+- Standalone mode now owns its Solid Queue worker config: turn concurrency is
+  set by `XENO_TURN_CONCURRENCY` (default 10, was Solid Queue's silent 3), the
+  SQLite pool is sized to match, and an app-owned `config/queue.yml` or
+  `SOLID_QUEUE_CONFIG` still wins. Fiber workers are documented as the opt-in
+  high fan-out mode in docs/configuration.md.
 - Message rows keep the provider's own reasoning payload (`raw_reasoning`), so a
   transcript replayed to a provider that round-trips reasoning carries it back
   intact.

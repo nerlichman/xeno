@@ -29,6 +29,7 @@ require "xeno"
 require "xeno/schedules"
 require "xeno/standalone/local_secret"
 require "xeno/standalone/model_refresh"
+require "xeno/standalone/queue_config"
 require "yaml"
 
 module Xeno
@@ -55,7 +56,9 @@ module Xeno
           "primary" => {
             "adapter" => "sqlite3",
             "database" => ENV.fetch("XENO_DATABASE", "storage/xeno_#{Rails.env}.sqlite3"),
-            "pool" => ENV.fetch("RAILS_MAX_THREADS", 10).to_i,
+            # Sized for the whole one-process stack: concurrent turns (worker threads plus their
+            # heartbeat beaters), web threads, and Solid Queue's own machinery.
+            "pool" => Xeno::Standalone.database_pool_size,
             # Web and Solid Queue's forked processes share this one file; without a busy timeout the
             # sqlite3 adapter does not wait for locks and every collision raises
             # SQLite3::BusyException. Same 5s default rails new generates.
@@ -89,6 +92,7 @@ module Xeno
       migrate!
       refresh_models!
       write_recurring_config!
+      write_queue_config!(StandaloneApplication::APP_ROOT)
       Rails.application
     end
 
