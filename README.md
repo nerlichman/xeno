@@ -158,6 +158,10 @@ end
 
 Standalone apps get ActiveStorage automatically (files under `storage/files`). Mounted apps run `bin/rails active_storage:install` once; without it, uploads return a clear error and everything else works.
 
+## Testing your agent
+
+`require "xeno/test_helper"` gives your suite the same engine xeno's own tests run on: `Xeno::FakeLLM`, a scripted offline stand-in for the model, and assertions for the park/resume arc (`assert_parked`, `agent_reply`). Script the model per test, drive the agent exactly like production does, and assert your tools' side effects — fully offline. The worked example is in [docs/testing.md](docs/testing.md).
+
 ## Schedules
 
 A schedule is a markdown file with a cron line:

@@ -141,7 +141,8 @@ class ParkingTest < ActiveSupport::TestCase
     session, turn = start_session(definition)
     Xeno::TurnRunner.new(turn, definition: definition).run
 
-    action = turn.actions.sole
+    # The public helpers (xeno/test_helper), dogfooded.
+    action = assert_parked(session, tool: "charge_card")
     Xeno::Inputs.approve!(action, principal: { "user" => "nicolas" })
 
     mirrored = RubyLLM::ActiveRecord::ToolCall.find_by(tool_call_id: action.tool_call_id)
@@ -155,9 +156,9 @@ class ParkingTest < ActiveSupport::TestCase
     assert_equal :completed, Xeno::TurnRunner.new(turn.reload, definition: definition).run
 
     assert_equal 1, ChargeCard.executions
-    assert_equal "completed", turn.reload.status
+    assert_turn_finished(session)
     assert_equal "running", session.reload.status
-    assert_equal "charged, all done", session.chat.messages_association.order(:id).last.content
+    assert_equal "charged, all done", agent_reply(session)
 
     action.reload
     assert_equal "completed", action.status

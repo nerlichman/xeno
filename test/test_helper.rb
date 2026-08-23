@@ -22,16 +22,10 @@ if ActiveSupport::TestCase.respond_to?(:fixture_paths=)
   ActiveSupport::TestCase.fixtures :all
 end
 
-module FakeLLMHelpers
-  # Boot a FakeLLM scripted by the block and point RubyLLM's Ollama api base at it.
-  # Stopped automatically in teardown.
-  def start_fake_llm(&script)
-    fake = FakeLLM.new(&script).start
-    (@fake_llms ||= []) << fake
-    RubyLLM.configure { |c| c.ollama_api_base = fake.url }
-    fake
-  end
+# The suite runs on the gem's public test helpers (xeno/test_helper) — dogfood.
+require "xeno/test_helper"
 
+module SuiteHelpers
   # A chat wired to the fake server.
   def fake_chat(model: "fake-model", **options)
     RubyLLM.chat(model: model, provider: :ollama, assume_model_exists: true, **options)
@@ -39,10 +33,6 @@ module FakeLLMHelpers
 end
 
 class ActiveSupport::TestCase
-  include FakeLLMHelpers
-
-  teardown do
-    @fake_llms&.each(&:stop)
-    @fake_llms = nil
-  end
+  include Xeno::TestHelper
+  include SuiteHelpers
 end

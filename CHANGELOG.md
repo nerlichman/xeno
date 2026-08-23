@@ -21,6 +21,10 @@ feedback.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
 - New event `connection.searched` (query + hits).
+- Public test helpers (`require "xeno/test_helper"`): `Xeno::FakeLLM`, the
+  scripted offline model the gem's own suite runs on, plus park/resume
+  assertions (`start_fake_llm`, `assert_parked`, `agent_reply`,
+  `assert_turn_finished`). Guide with a worked example: docs/testing.md.
 - Per-session usage surface: `GET /v1/sessions/:id/usage` and a dev UI panel
   report tokens and cost summed from the per-attempt ledger — the same rows
   the budgets enforce, so retries count and compaction never shrinks them.
