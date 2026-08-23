@@ -587,6 +587,86 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert(texts.any? { |t| t.include?("already handled") })
   end
 
+  def park_on_question(channel:, ts:, choices: [ "Mon", "Tue" ])
+    start_fake_llm do |body|
+      if FakeLLM.tool_result_in_current_turn?(body)
+        answer = JSON.parse(body["messages"].select { |m| m["role"] == "tool" }.last["content"])["answer"]
+        FakeLLM.text("booked for #{answer}")
+      else
+        FakeLLM.tool_call("ask_question", { question: "Which day?", choices: choices },
+                          id: "call_qbtn_#{channel}")
+      end
+    end
+    perform_enqueued_jobs do
+      signed_post(mention_event("book a meeting", channel: channel, ts: ts))
+    end
+    session = Xeno::Session.order(:id).last
+    [ session, session.turns.sole.actions.sole ]
+  end
+
+  test "a question with choices renders option buttons; a click answers as the clicking user" do
+    session, action = park_on_question(channel: "C50", ts: "9500.1")
+
+    blocks = @fake_slack.posts.last["blocks"]
+    assert blocks, "choice questions carry blocks"
+    assert_match(/Which day\?/, blocks.first.dig("text", "text"))
+    buttons = blocks.last["elements"]
+    assert_equal %w[Mon Tue], buttons.map { |b| b.dig("text", "text") }
+    assert_equal [ "#{action.id}|0", "#{action.id}|1" ], buttons.map { |b| b["value"] }
+
+    perform_enqueued_jobs do
+      signed_interaction({
+        type: "block_actions",
+        user: { id: "U9", team_id: "T1" },
+        response_url: "#{@fake_slack.url}/response_url",
+        actions: [ { action_id: "xeno_answer_1", value: "#{action.id}|1", action_ts: "99.5" } ]
+      })
+    end
+
+    assert_equal "completed", action.reload.status
+    assert_equal({ "answer" => "Tue" }, JSON.parse(action.output["content"]))
+    assert_equal "U9", action.resolved_by["user_id"]
+    assert_equal "booked for Tue", agent_reply(session)
+    assert_match(/Tue — answered by <@U9>/, @fake_slack.interaction_responses.sole["text"])
+  end
+
+  test "a text answer and a button click cannot both answer" do
+    _session, action = park_on_question(channel: "C51", ts: "9600.1")
+
+    perform_enqueued_jobs do
+      signed_post(mention_event("Mon", channel: "C51", ts: "9600.5", thread_ts: "9600.1"))
+    end
+    assert_equal({ "answer" => "Mon" }, JSON.parse(action.reload.output["content"]))
+
+    perform_enqueued_jobs do
+      signed_interaction({
+        type: "block_actions",
+        user: { id: "U9", team_id: "T1" },
+        response_url: "#{@fake_slack.url}/response_url",
+        actions: [ { action_id: "xeno_answer_1", value: "#{action.id}|1", action_ts: "99.6" } ]
+      })
+    end
+    assert_equal({ "answer" => "Mon" }, JSON.parse(action.reload.output["content"]), "the text answer stands")
+    assert_match(/already handled/, @fake_slack.interaction_responses.sole["text"])
+  end
+
+  test "a free-form question renders no buttons" do
+    start_fake_llm do |body|
+      if FakeLLM.tool_result_in_current_turn?(body)
+        FakeLLM.text("noted")
+      else
+        FakeLLM.tool_call("ask_question", { question: "Anything else?" }, id: "call_ff_1")
+      end
+    end
+    perform_enqueued_jobs do
+      signed_post(mention_event("wrap up", channel: "C52", ts: "9700.1"))
+    end
+
+    prompt = @fake_slack.posts.last
+    assert_match(/Anything else\?/, prompt["text"])
+    assert_nil prompt["blocks"]
+  end
+
   test "interactivity payloads are signature-verified" do
     _session, action = park_on_charge(channel: "C25", ts: "7500.1")
 

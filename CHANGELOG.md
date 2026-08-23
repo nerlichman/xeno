@@ -42,7 +42,9 @@ feedback.
   (Disk service under storage/files); mounted apps run
   `bin/rails active_storage:install` once.
 - Slack approvals are Block Kit cards: the tool's label and preview with
-  Approve/Deny buttons. Interactivity posts arrive on the same endpoint as
+  Approve/Deny buttons. Questions with choices render option buttons the
+  same way; a click answers as the clicking user, and free-form questions
+  stay text-only. Interactivity posts arrive on the same endpoint as
   events (point both Request URLs at `/agent/v1/channels/slack/events`),
   signature-verified the same way. A click resolves as the clicking user and
   replaces the card; a dedup claim keeps buttons and the text protocol from

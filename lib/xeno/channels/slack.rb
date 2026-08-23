@@ -20,6 +20,7 @@ module Xeno
 
       APPROVE_ACTION_ID = "xeno_approve".freeze
       DENY_ACTION_ID = "xeno_deny".freeze
+      ANSWER_ACTION_ID = "xeno_answer".freeze
 
       def initialize(&block)
         @api_base = "https://slack.com/api"
@@ -113,9 +114,9 @@ module Xeno
         Streamer.new(self, channel: channel_id, thread_ts: thread_ts)
       end
 
-      # Approvals render as Block Kit cards (label, preview, Approve/Deny buttons); the plain-text
-      # prompt rides along as the notification fallback and keeps the text protocol working.
-      # Questions stay text-only.
+      # Approvals render as Block Kit cards (label, preview, Approve/Deny buttons) and questions
+      # with choices as option buttons; the plain-text prompt rides along as the notification
+      # fallback and keeps the text protocol working. Free-form questions stay text-only.
       def deliver_input_request(session, actions)
         channel_id, thread_ts = thread_for(session)
         return unless channel_id
@@ -129,8 +130,9 @@ module Xeno
             "⏸ Approval needed: `#{action.tool_name}(#{action.input.to_json})` — reply *approve* or *deny*."
           end
         end
-        blocks = actions.reject { |action| action.kind == "question" }
-                        .flat_map { |action| approval_blocks(action) }
+        blocks = actions.flat_map do |action|
+          action.kind == "question" ? question_blocks(action) : approval_blocks(action)
+        end
         post_message(channel: channel_id, thread_ts: thread_ts,
                      text: prompts.join("\n"), blocks: blocks.presence)
       end
@@ -157,6 +159,26 @@ module Xeno
           ]
         }
         blocks
+      end
+
+      # One question card: the question with a button per choice (value carries "action|index" —
+      # the recorded answer is the choice text, same as the text protocol resolves). Free-form
+      # questions render no blocks; any thread reply answers them.
+      def question_blocks(action)
+        choices = Array(action.input&.dig("choices")).map(&:to_s).first(10)
+        return [] if choices.empty?
+
+        [
+          { type: "section",
+            text: { type: "mrkdwn", text: "❓ #{escape_mrkdwn(action.input&.dig('question'))}" } },
+          { type: "actions",
+            block_id: "xeno_input_#{action.id}",
+            elements: choices.each_with_index.map do |choice, index|
+              { type: "button", action_id: "#{ANSWER_ACTION_ID}_#{index}",
+                value: "#{action.id}|#{index}",
+                text: { type: "plain_text", text: choice[0, 75] } }
+            end }
+        ]
       end
 
       # Raised by api_post on HTTP 429; carries Slack's Retry-After.
@@ -273,39 +295,54 @@ module Xeno
       # exclusive — and the card is updated in place through the payload's response_url.
       def handle_interaction(payload)
         click = Array(payload["actions"]).first
-        return unless click && [ APPROVE_ACTION_ID, DENY_ACTION_ID ].include?(click["action_id"])
+        return unless click
 
-        action = Action.find_by(id: click["value"].to_i)
+        decision =
+          case click["action_id"]
+          when APPROVE_ACTION_ID then "approved"
+          when DENY_ACTION_ID then "denied"
+          when /\A#{ANSWER_ACTION_ID}_\d+\z/ then "answered"
+          end
+        return unless decision
+
+        action_id, choice_index = click["value"].to_s.split("|", 2)
+        action = Action.find_by(id: action_id.to_i)
         return unless action && action.turn.session.channel == "slack"
+
+        answer = Array(action.input&.dig("choices"))[choice_index.to_i].to_s if decision == "answered"
+        return if decision == "answered" && answer.blank?
 
         principal = {
           "type" => "slack",
           "user_id" => payload.dig("user", "id"),
           "team_id" => payload.dig("user", "team_id")
         }
-        decision = click["action_id"] == APPROVE_ACTION_ID ? "approved" : "denied"
-        resolved = resolve_input(action, decision, principal)
+        resolved = resolve_input(action, decision, principal, answer: answer)
+        respond_to_interaction(payload["response_url"], interaction_outcome(action, decision, answer, principal, resolved))
+      end
 
-        emoji = decision == "approved" ? "✅" : "⛔️"
-        text = if resolved
-          "#{emoji} #{decision.capitalize} by <@#{principal['user_id']}>: `#{escape_mrkdwn(ToolCard.for(action.tool_name, action.input).label)}`"
-        else
-          "This request was already handled."
+      def interaction_outcome(action, decision, answer, principal, resolved)
+        return "This request was already handled." unless resolved
+
+        by = "<@#{principal['user_id']}>"
+        case decision
+        when "answered" then "💬 #{escape_mrkdwn(answer)} — answered by #{by}"
+        when "approved" then "✅ Approved by #{by}: `#{escape_mrkdwn(ToolCard.for(action.tool_name, action.input).label)}`"
+        else "⛔️ Denied by #{by}: `#{escape_mrkdwn(ToolCard.for(action.tool_name, action.input).label)}`"
         end
-        respond_to_interaction(payload["response_url"], text)
       end
 
       # Exactly-once resolution: the dedup claim and the resolution commit together, so a double
       # click, a race with the text protocol, or a crash between the two never double-resolves.
       # Returns false when someone else already won.
-      def resolve_input(action, decision, principal)
+      def resolve_input(action, decision, principal, answer: nil)
         resolved = false
         Dedup.transaction do
           if Dedup.claim("slack_input", action.id.to_s)
-            if decision == "approved"
-              Inputs.approve!(action, principal: principal)
-            else
-              Inputs.deny!(action, principal: principal)
+            case decision
+            when "approved" then Inputs.approve!(action, principal: principal)
+            when "denied" then Inputs.deny!(action, principal: principal)
+            else Inputs.answer!(action, answer, principal: principal)
             end
             resolved = true
           end
@@ -429,7 +466,7 @@ module Xeno
           if pending.kind == "question"
             answer = match_answer(pending, text)
             if answer
-              Inputs.answer!(pending, answer, principal: principal)
+              resolve_input(pending, "answered", principal, answer: answer)
             else
               session.receive_message!(content) # held; the question stays pending
             end
