@@ -36,7 +36,15 @@
                   <%= f.submit "Answer" %>
                 <% end %>
               <% else %>
-                <p><code><%= action.tool_name %>(<%= action.input.to_json %>)</code></p>
+                <% card = Xeno::ToolCard.for(action.tool_name, action.input) %>
+                <p><code><%= card.label %></code></p>
+                <% if card.preview %>
+                  <pre class="preview"><%= card.preview %></pre>
+                <% end %>
+                <details class="arguments">
+                  <summary>arguments (the record of what you approve)</summary>
+                  <pre><%= JSON.pretty_generate(action.input || {}) %></pre>
+                </details>
                 <%= form_with url: dev_session_input_path(@session), method: :post, local: true, class: "inline" do |f| %>
                   <%= f.hidden_field :action_id, value: action.id %>
                   <%= f.hidden_field :decision, value: "approve" %>

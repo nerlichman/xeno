@@ -53,6 +53,30 @@ module Xeno
         (defined?(@approval) && !@approval.nil?) ||
           (superclass.respond_to?(:approval_declared?) && superclass.approval_declared?)
       end
+
+      # How a call to this tool reads on an approval card, one line. The default shows the tool
+      # name and the raw arguments; override it to say what the call means:
+      #
+      #   def self.label(arguments)
+      #     "Charge $#{arguments[:amount_cents].to_i / 100.0} to the card on file"
+      #   end
+      #
+      # +arguments+ has indifferent access. The label is advisory — the arguments stay the record
+      # of what was approved.
+      def label(arguments)
+        "#{tool_name}(#{arguments.to_json})"
+      end
+
+      # Markdown showing what this call is about to do, shown under the label on approval cards.
+      # nil (the default) means there is nothing to preview:
+      #
+      #   def self.preview(arguments)
+      #     "```diff\n-#{arguments[:old]}\n+#{arguments[:new]}\n```"
+      #   end
+      #
+      def preview(_arguments)
+        nil
+      end
     end
 
     # The session this call is running in — set by the runner before `call`. nil when the tool is

@@ -67,6 +67,8 @@ end
 
 Send "charge $42 to my card" and the agent decides to call the tool. `approval :always` parks the turn: the job ends, and the pending approval is a database row. Kill the process, deploy, come back tomorrow. When you approve (over HTTP, or one click in the dev UI), the turn resumes from its last checkpoint and the tool runs exactly once.
 
+Approval cards show the tool name and raw arguments by default. A tool can say what a call means instead by defining `self.label(arguments)` (one line) and `self.preview(arguments)` (markdown, shown under the label). Both are advisory: the arguments stay the record of what was approved.
+
 That arc is the flagship integration test (`test/demo_acceptance_test.rb`, three real processes) and a watchable script (`script/demo.sh`).
 
 ## How durability works

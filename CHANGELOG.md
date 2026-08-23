@@ -10,6 +10,11 @@ feedback.
 
 ### Added
 
+- Tools can describe their calls for approval cards: `self.label(arguments)`
+  (one line) and `self.preview(arguments)` (markdown). The dev UI renders
+  both — clamped, escaped, with the raw arguments kept visible as the record
+  of what was approved. Defaults degrade to the previous name-plus-arguments
+  rendering.
 - Standalone mode now owns its Solid Queue worker config: turn concurrency is
   set by `XENO_TURN_CONCURRENCY` (default 10, was Solid Queue's silent 3), the
   SQLite pool is sized to match, and an app-owned `config/queue.yml` or

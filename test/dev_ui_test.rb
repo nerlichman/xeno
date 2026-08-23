@@ -45,6 +45,10 @@ class DevUiTest < ActionDispatch::IntegrationTest
     assert_match(/waiting on you/, response.body)
     assert_match(/charge_card/, response.body)
     assert_match(/Approve/, response.body)
+    # The approval card: clamped label, HTML-escaped preview, raw arguments as the record.
+    assert_match(/charge_card\(.*amount_cents/, response.body)
+    assert_match(/charge 100 cents &lt;irreversible&gt;/, response.body)
+    assert_match(/the record of what you approve/, response.body)
 
     # Approve from the UI.
     action = Xeno::Action.joins(:turn).where(xeno_turns: { session_id: session.id }).sole

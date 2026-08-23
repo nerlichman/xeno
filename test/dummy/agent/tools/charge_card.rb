@@ -4,6 +4,10 @@ class Xeno::Tools::ChargeCard < Xeno::Tool
 
   approval :always
 
+  def self.preview(arguments)
+    "```\ncharge #{arguments[:amount_cents]} cents <irreversible>\n```"
+  end
+
   def execute(amount_cents:)
     if (log = ENV["CHARGE_LOG"])
       File.open(log, "a") { |f| f.puts("charged #{amount_cents}") }
