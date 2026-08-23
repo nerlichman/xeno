@@ -21,6 +21,11 @@ feedback.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
 - New event `connection.searched` (query + hits).
+- Slack thread continuity (opt-in): `thread_replies true` in the channel
+  block lets bare replies continue a thread the agent owns, no repeated
+  mention needed (`message.channels` subscription + `channels:history`
+  scope). Mention-bearing replies stay with the mention flow; unknown
+  threads are never picked up.
 - Public test helpers (`require "xeno/test_helper"`): `Xeno::FakeLLM`, the
   scripted offline model the gem's own suite runs on, plus park/resume
   assertions (`start_fake_llm`, `assert_parked`, `agent_reply`,

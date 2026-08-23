@@ -52,6 +52,16 @@ module Xeno
         @stream_replies
       end
 
+      # Opt-in thread continuity: replies in a thread the agent already owns continue the session
+      # without mentioning the bot again. Needs the message.channels (and message.groups for
+      # private channels) event subscriptions plus the matching history scopes. Off by default.
+      # Replies that mention anyone are left to the mention flow, and a thread without a session
+      # never starts one.
+      def thread_replies(value = nil)
+        @thread_replies = value unless value.nil?
+        @thread_replies
+      end
+
       # --- inbound: webhook verification + event handling ---
 
       def verify_signature(timestamp, signature, raw_body)
@@ -74,8 +84,12 @@ module Xeno
         when "app_mention"
           handle_message(event)
         when "message"
-          # DMs only; edits/joins/etc. carry a subtype and are ignored.
-          handle_message(event) if event["channel_type"] == "im" && event["subtype"].blank?
+          # Edits/joins/etc. carry a subtype and are ignored.
+          if event["channel_type"] == "im" && event["subtype"].blank?
+            handle_message(event)
+          elsif thread_replies && event["subtype"].blank? && event["thread_ts"].present?
+            handle_thread_reply(event)
+          end
         end
       end
 
@@ -327,22 +341,41 @@ module Xeno
         return if text.empty? && blobs.empty?
 
         content = Attachments.payload(text, blobs)
-        channel_id = event["channel"]
-        thread_ts = event["thread_ts"] || event["ts"]
-        token = "slack:#{channel_id}:#{thread_ts}"
-        principal = {
-          "type" => "slack",
-          "user_id" => event["user"],
-          "team_id" => event["team"],
-          "channel_id" => channel_id
-        }
+        token = "slack:#{event['channel']}:#{event['thread_ts'] || event['ts']}"
 
         session = Session.find_by(continuation_token: token)
         if session&.active?
-          continue_session(session, content, principal)
+          continue_session(session, content, principal_for(event))
         else
-          Session.start!(message: content, channel: "slack", principal: principal, continuation_token: token)
+          Session.start!(message: content, channel: "slack",
+                         principal: principal_for(event), continuation_token: token)
         end
+      end
+
+      # An unmentioned reply in a thread the agent owns (thread_replies opt-in). A reply that
+      # mentions anyone stays with the mention flow — the same message also arrives as an
+      # app_mention when the bot is the one mentioned, and processing both would double-handle it.
+      # A thread without a session never starts one.
+      def handle_thread_reply(event)
+        return if event["text"].to_s.match?(/<@[A-Z0-9]+>/)
+
+        session = Session.find_by(continuation_token: "slack:#{event['channel']}:#{event['thread_ts']}")
+        return unless session&.active?
+
+        text = event["text"].to_s.strip
+        blobs = store_files(event["files"])
+        return if text.empty? && blobs.empty?
+
+        continue_session(session, Attachments.payload(text, blobs), principal_for(event))
+      end
+
+      def principal_for(event)
+        {
+          "type" => "slack",
+          "user_id" => event["user"],
+          "team_id" => event["team"],
+          "channel_id" => event["channel"]
+        }
       end
 
       # Shared files become attachments (files:read scope). Caps are checked against Slack's

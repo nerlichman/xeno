@@ -405,6 +405,64 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_equal "dm reply", @fake_slack.posts.sole["text"]
   end
 
+  def channel_message_event(text, channel:, ts:, thread_ts:, user: "U7")
+    { type: "event_callback",
+      event: { type: "message", channel_type: "channel", text: text, channel: channel,
+               ts: ts, thread_ts: thread_ts, user: user, team: "T1" } }
+  end
+
+  test "unmentioned thread replies are ignored by default" do
+    start_fake_llm { |_body| FakeLLM.text("hi") }
+    perform_enqueued_jobs do
+      signed_post(mention_event("<@BOT1> start", channel: "C40", ts: "9000.1"))
+    end
+    session = Xeno::Session.order(:id).last
+
+    perform_enqueued_jobs do
+      signed_post(channel_message_event("a bare reply", channel: "C40", ts: "9000.5", thread_ts: "9000.1"))
+    end
+    assert_equal 1, session.turns.count, "without the opt-in a bare reply must not continue the session"
+  end
+
+  test "thread_replies: an unmentioned reply continues the session — even resolving an approval" do
+    @channel.thread_replies(true)
+    _session, action = park_on_charge(channel: "C41", ts: "9100.1")
+
+    perform_enqueued_jobs do
+      signed_post(channel_message_event("approve", channel: "C41", ts: "9100.5", thread_ts: "9100.1"))
+    end
+
+    assert_equal "completed", action.reload.status
+    assert_equal "U7", action.resolved_by["user_id"]
+  end
+
+  test "thread_replies: a reply mentioning someone stays with the mention flow" do
+    @channel.thread_replies(true)
+    start_fake_llm { |_body| FakeLLM.text("hi") }
+    perform_enqueued_jobs do
+      signed_post(mention_event("<@BOT1> start", channel: "C42x", ts: "9200.1"))
+    end
+    session = Xeno::Session.order(:id).last
+
+    # The same mention-bearing message arrives on the message subscription too; only the
+    # app_mention flow may handle it, or every mention would be processed twice.
+    perform_enqueued_jobs do
+      signed_post(channel_message_event("<@BOT1> and again", channel: "C42x", ts: "9200.5", thread_ts: "9200.1"))
+    end
+    assert_equal 1, session.turns.count
+  end
+
+  test "thread_replies: a thread without a session never starts one" do
+    @channel.thread_replies(true)
+    start_fake_llm { |_body| FakeLLM.text("hi") }
+
+    assert_no_difference "Xeno::Session.count" do
+      perform_enqueued_jobs do
+        signed_post(channel_message_event("random chatter", channel: "C43", ts: "9300.5", thread_ts: "9300.1"))
+      end
+    end
+  end
+
   test "a shared file becomes an attachment on the user message (files:read)" do
     seen_parts = nil
     start_fake_llm do |body|

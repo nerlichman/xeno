@@ -145,6 +145,10 @@ Replies post at turn completion by default; `stream_replies true` in the channel
 
 Files shared in the thread become attachments the model can read — add the `files:read` scope to your Slack app. Size and type caps apply (see below); a file over the caps is skipped with a logged warning while the message still lands.
 
+`thread_replies true` in the channel block opts into thread continuity: once the agent owns a thread, bare replies continue the session without mentioning the bot again. Your Slack app then also needs the `message.channels` event subscription and `channels:history` scope (`message.groups`/`groups:history` for private channels). Replies that mention anyone are left to the mention flow, and a thread the agent doesn't own is never picked up.
+
+Scopes at a glance: `app_mentions:read` + `chat:write` (base), `im:history` (DMs), `files:read` (inbound attachments), `channels:history`+`message.channels` (thread continuity).
+
 ## Attachments
 
 Inbound files reach the model as RubyLLM attachments, stored via ActiveStorage on the user's message row so they survive restarts and replays like everything else. Three ways in: multipart `files` on the HTTP endpoints, the dev UI's file picker, and Slack shares. Two caps guard the door, checked before a byte is stored:
