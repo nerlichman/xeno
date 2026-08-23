@@ -130,9 +130,9 @@ end
 
 Standalone apps load these from `.env`; in a Rails app, `Rails.application.credentials` works here too.
 
-Point your Slack app's Events API at `POST /agent/v1/channels/slack/events`. xeno verifies signatures in constant time, answers the URL handshake, dedupes retries, and acks inside Slack's 3-second window. Mentions and direct messages start sessions; each thread is one session; replies continue it.
+Point your Slack app's Events API **and** Interactivity Request URL at `POST /agent/v1/channels/slack/events` — one URL serves both. xeno verifies signatures in constant time, answers the URL handshake, dedupes retries, and acks inside Slack's 3-second window. Mentions and direct messages start sessions; each thread is one session; replies continue it.
 
-When the agent parks, the prompt lands in the thread, and replies resolve it:
+When the agent parks on an approval, a Block Kit card lands in the thread — the tool's label and preview with **Approve**/**Deny** buttons. A click resolves the approval as the clicking user and replaces the card with the outcome; buttons, thread replies, and the dev UI can never double-resolve the same request. The plain-text protocol still works everywhere:
 
 - **approve** or **deny** settles an approval
 - a number ("2") or a label ("tuesday") picks a choice

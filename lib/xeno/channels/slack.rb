@@ -6,15 +6,20 @@ require "net/http"
 module Xeno
   module Channels
     # The Slack channel: Events API webhook with constant-time signature verification, thread-scoped
-    # sessions (continuation token = "slack:<channel>:<thread_ts>"), and plain-text approvals in the
-    # thread. Mentions and DMs start sessions; thread replies continue them. Post-then-edit
-    # streaming is opt-in (stream_replies); Block Kit buttons are not implemented.
+    # sessions (continuation token = "slack:<channel>:<thread_ts>"), and approvals in the thread —
+    # Block Kit cards with Approve/Deny buttons, with the plain-text protocol (reply "approve" or
+    # "deny") as the always-available fallback. Interactivity posts arrive on the same endpoint as
+    # events, signature-verified the same way. Mentions and DMs start sessions; thread replies
+    # continue them. Post-then-edit streaming is opt-in (stream_replies).
     class Slack
       SIGNATURE_VERSION = "v0".freeze
       TIMESTAMP_TOLERANCE = 300 # seconds; replayed webhooks are rejected
 
       APPROVE_WORDS = %w[approve approved yes y ok 👍].freeze
       DENY_WORDS = %w[deny denied no n reject rejected 👎].freeze
+
+      APPROVE_ACTION_ID = "xeno_approve".freeze
+      DENY_ACTION_ID = "xeno_deny".freeze
 
       def initialize(&block)
         @api_base = "https://slack.com/api"
@@ -60,6 +65,8 @@ module Xeno
       end
 
       def handle_event(payload)
+        return handle_interaction(payload) if payload["type"] == "block_actions"
+
         event = payload["event"] || {}
         return if event["bot_id"].present? # never talk to ourselves
 
@@ -92,6 +99,9 @@ module Xeno
         Streamer.new(self, channel: channel_id, thread_ts: thread_ts)
       end
 
+      # Approvals render as Block Kit cards (label, preview, Approve/Deny buttons); the plain-text
+      # prompt rides along as the notification fallback and keeps the text protocol working.
+      # Questions stay text-only.
       def deliver_input_request(session, actions)
         channel_id, thread_ts = thread_for(session)
         return unless channel_id
@@ -105,7 +115,34 @@ module Xeno
             "⏸ Approval needed: `#{action.tool_name}(#{action.input.to_json})` — reply *approve* or *deny*."
           end
         end
-        post_message(channel: channel_id, thread_ts: thread_ts, text: prompts.join("\n"))
+        blocks = actions.reject { |action| action.kind == "question" }
+                        .flat_map { |action| approval_blocks(action) }
+        post_message(channel: channel_id, thread_ts: thread_ts,
+                     text: prompts.join("\n"), blocks: blocks.presence)
+      end
+
+      # One approval card: the ToolCard label, its preview when there is one, and the buttons. The
+      # button value is the action id — the interaction handler resolves it like any other input.
+      def approval_blocks(action)
+        card = ToolCard.for(action.tool_name, action.input)
+        blocks = [ {
+          type: "section",
+          text: { type: "mrkdwn", text: "⏸ *Approval needed*\n`#{escape_mrkdwn(card.label)}`" }
+        } ]
+        if card.preview
+          blocks << { type: "section", text: { type: "mrkdwn", text: escape_mrkdwn(card.preview)[0, 2900] } }
+        end
+        blocks << {
+          type: "actions",
+          block_id: "xeno_input_#{action.id}",
+          elements: [
+            { type: "button", style: "primary", action_id: APPROVE_ACTION_ID,
+              value: action.id.to_s, text: { type: "plain_text", text: "Approve" } },
+            { type: "button", style: "danger", action_id: DENY_ACTION_ID,
+              value: action.id.to_s, text: { type: "plain_text", text: "Deny" } }
+          ]
+        }
+        blocks
       end
 
       # Raised by api_post on HTTP 429; carries Slack's Retry-After.
@@ -217,6 +254,73 @@ module Xeno
 
       private
 
+      # One button click from a block_actions payload (already signature-verified). The click
+      # resolves the action exactly once — the claim makes buttons and the text protocol mutually
+      # exclusive — and the card is updated in place through the payload's response_url.
+      def handle_interaction(payload)
+        click = Array(payload["actions"]).first
+        return unless click && [ APPROVE_ACTION_ID, DENY_ACTION_ID ].include?(click["action_id"])
+
+        action = Action.find_by(id: click["value"].to_i)
+        return unless action && action.turn.session.channel == "slack"
+
+        principal = {
+          "type" => "slack",
+          "user_id" => payload.dig("user", "id"),
+          "team_id" => payload.dig("user", "team_id")
+        }
+        decision = click["action_id"] == APPROVE_ACTION_ID ? "approved" : "denied"
+        resolved = resolve_input(action, decision, principal)
+
+        emoji = decision == "approved" ? "✅" : "⛔️"
+        text = if resolved
+          "#{emoji} #{decision.capitalize} by <@#{principal['user_id']}>: `#{escape_mrkdwn(ToolCard.for(action.tool_name, action.input).label)}`"
+        else
+          "This request was already handled."
+        end
+        respond_to_interaction(payload["response_url"], text)
+      end
+
+      # Exactly-once resolution: the dedup claim and the resolution commit together, so a double
+      # click, a race with the text protocol, or a crash between the two never double-resolves.
+      # Returns false when someone else already won.
+      def resolve_input(action, decision, principal)
+        resolved = false
+        Dedup.transaction do
+          if Dedup.claim("slack_input", action.id.to_s)
+            if decision == "approved"
+              Inputs.approve!(action, principal: principal)
+            else
+              Inputs.deny!(action, principal: principal)
+            end
+            resolved = true
+          end
+        end
+        resolved
+      rescue Xeno::Error
+        false # the action was resolved through another door (dev UI, HTTP) first
+      end
+
+      # Replaces the card message via the interaction's response_url. Delivery nicety: failures
+      # log and move on.
+      def respond_to_interaction(response_url, text)
+        return if response_url.blank?
+
+        uri = URI(response_url)
+        request = Net::HTTP::Post.new(uri)
+        request["Content-Type"] = "application/json; charset=utf-8"
+        request.body = JSON.generate({ replace_original: true, text: text })
+        Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", read_timeout: 10) do |http|
+          http.request(request)
+        end
+      rescue StandardError => e
+        Rails.logger.warn("xeno: slack response_url post failed: #{e.class}: #{e.message}")
+      end
+
+      def escape_mrkdwn(text)
+        text.to_s.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
+      end
+
       def handle_message(event)
         text = strip_mention(event["text"].to_s).strip
         return if text.empty?
@@ -261,9 +365,9 @@ module Xeno
               session.receive_message!(text) # held; the question stays pending
             end
           elsif APPROVE_WORDS.include?(text.downcase)
-            Inputs.approve!(pending, principal: principal)
+            resolve_input(pending, "approved", principal)
           elsif DENY_WORDS.include?(text.downcase)
-            Inputs.deny!(pending, principal: principal)
+            resolve_input(pending, "denied", principal)
           else
             session.receive_message!(text) # held; the approval stays pending
           end
@@ -299,8 +403,10 @@ module Xeno
         [ channel_id, thread_ts ]
       end
 
-      def post_message(channel:, thread_ts:, text:)
-        api_post("chat.postMessage", channel: channel, thread_ts: thread_ts, text: text)
+      def post_message(channel:, thread_ts:, text:, blocks: nil)
+        payload = { channel: channel, thread_ts: thread_ts, text: text }
+        payload[:blocks] = blocks if blocks
+        api_post("chat.postMessage", payload)
       end
     end
   end

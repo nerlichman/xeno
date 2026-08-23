@@ -41,6 +41,47 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
       }
   end
 
+  def signed_interaction(payload, timestamp: Time.now.to_i, secret: SECRET)
+    body = "payload=#{CGI.escape(JSON.generate(payload))}"
+    base = "v0:#{timestamp}:#{body}"
+    signature = "v0=#{OpenSSL::HMAC.hexdigest('sha256', secret, base)}"
+
+    post "/agent/v1/channels/slack/events",
+      params: body,
+      headers: {
+        "Content-Type" => "application/x-www-form-urlencoded",
+        "X-Slack-Request-Timestamp" => timestamp.to_s,
+        "X-Slack-Signature" => signature
+      }
+  end
+
+  def block_action_payload(action, action_id:, user: "U9")
+    {
+      type: "block_actions",
+      user: { id: user, team_id: "T1" },
+      response_url: "#{@fake_slack.url}/response_url",
+      actions: [ {
+        action_id: action_id, block_id: "xeno_input_#{action.id}",
+        value: action.id.to_s, action_ts: "99.1"
+      } ]
+    }
+  end
+
+  def park_on_charge(channel:, ts:)
+    start_fake_llm do |body|
+      if FakeLLM.tool_result_in_current_turn?(body)
+        FakeLLM.text("settled")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: 4200 }, id: "call_bk_#{channel}")
+      end
+    end
+    perform_enqueued_jobs do
+      signed_post(mention_event("charge me", channel: channel, ts: ts))
+    end
+    session = Xeno::Session.order(:id).last
+    [ session, session.turns.sole.actions.sole ]
+  end
+
   def mention_event(text, channel: "C42", ts: "1000.1", thread_ts: nil, user: "U7")
     {
       type: "event_callback",
@@ -362,5 +403,118 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     session = Xeno::Session.order(:id).last
     assert_equal "slack:D77:6000.1", session.continuation_token
     assert_equal "dm reply", @fake_slack.posts.sole["text"]
+  end
+
+  test "the approval prompt carries a Block Kit card: label, preview, buttons" do
+    _session, action = park_on_charge(channel: "C20", ts: "7000.1")
+
+    prompt = @fake_slack.posts.last
+    assert_match(/Approval needed/, prompt["text"], "the text fallback keeps the text protocol")
+
+    blocks = prompt["blocks"]
+    assert blocks, "approval prompts carry blocks"
+    assert_match(/charge_card/, blocks.first.dig("text", "text"))
+    preview = blocks[1].dig("text", "text")
+    assert_includes preview, "charge 4200 cents &lt;irreversible&gt;", "previews are mrkdwn-escaped"
+
+    buttons = blocks.last
+    assert_equal "actions", buttons["type"]
+    assert_equal "xeno_input_#{action.id}", buttons["block_id"]
+    assert_equal %w[xeno_approve xeno_deny], buttons["elements"].map { |e| e["action_id"] }
+    assert_equal [ action.id.to_s ] * 2, buttons["elements"].map { |e| e["value"] }
+  end
+
+  test "an Approve click resolves the action as the clicking user and replaces the card" do
+    charge_log = File.join(Dir.mktmpdir, "charges.txt")
+    ENV["CHARGE_LOG"] = charge_log
+    session, action = park_on_charge(channel: "C21", ts: "7100.1")
+
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U9"))
+    end
+    assert_response :success
+
+    assert_equal "completed", session.turns.sole.reload.status
+    assert_equal [ "charged 4200" ], File.readlines(charge_log).map(&:strip)
+    assert_equal "U9", action.reload.resolved_by["user_id"]
+
+    replacement = @fake_slack.interaction_responses.sole
+    assert replacement["replace_original"]
+    assert_match(/Approved by <@U9>/, replacement["text"])
+  ensure
+    ENV.delete("CHARGE_LOG")
+  end
+
+  test "a Deny click denies without executing" do
+    session, action = park_on_charge(channel: "C22", ts: "7200.1")
+
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_deny"))
+    end
+
+    assert_equal "denied", action.reload.status
+    assert_equal "completed", session.turns.sole.reload.status
+    assert_match(/Denied by/, @fake_slack.interaction_responses.sole["text"])
+  end
+
+  test "buttons and the text protocol cannot double-resolve" do
+    _session, action = park_on_charge(channel: "C23", ts: "7300.1")
+
+    # The text protocol wins first…
+    perform_enqueued_jobs do
+      signed_post(mention_event("approve", channel: "C23", ts: "7300.5", thread_ts: "7300.1"))
+    end
+    assert_equal "completed", action.reload.status
+
+    # …then a late Deny click is a no-op with a gentle response.
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_deny"))
+    end
+    assert_equal "completed", action.reload.status
+    assert_match(/already handled/, @fake_slack.interaction_responses.sole["text"])
+  end
+
+  test "a double click resolves once" do
+    session, action = park_on_charge(channel: "C24", ts: "7400.1")
+
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U9"))
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U10"))
+    end
+
+    assert_equal "U9", action.reload.resolved_by["user_id"], "the first click wins"
+    assert_equal "completed", session.turns.sole.reload.status
+    texts = @fake_slack.interaction_responses.map { |r| r["text"] }
+    assert_equal 2, texts.size
+    assert(texts.any? { |t| t.include?("already handled") })
+  end
+
+  test "interactivity payloads are signature-verified" do
+    _session, action = park_on_charge(channel: "C25", ts: "7500.1")
+
+    signed_interaction(block_action_payload(action, action_id: "xeno_approve"), secret: "wrong")
+    assert_response :unauthorized
+    assert_equal "pending_approval", action.reload.status
+  end
+
+  test "a click on another channel's action is ignored" do
+    start_fake_llm do |body|
+      if FakeLLM.tool_result_in_current_turn?(body)
+        FakeLLM.text("done")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: 100 }, id: "call_foreign_1")
+      end
+    end
+    session = nil
+    perform_enqueued_jobs do
+      session = Xeno::Session.start!(message: "charge", channel: "dev", principal: { "user" => "t" })
+    end
+    action = session.turns.sole.actions.sole
+    assert_equal "pending_approval", action.status
+
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve"))
+    end
+    assert_equal "pending_approval", action.reload.status, "a Slack click cannot resolve an http session's action"
   end
 end

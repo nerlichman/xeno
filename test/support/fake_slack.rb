@@ -7,12 +7,13 @@ require "webrick"
 require "json"
 
 class FakeSlack
-  attr_reader :posts, :updates
+  attr_reader :posts, :updates, :interaction_responses
   attr_accessor :update_responses
 
   def initialize(port: 0)
     @posts = []
     @updates = []
+    @interaction_responses = []
     @update_responses = []
     @ts_counter = 0
     @mutex = Mutex.new
@@ -27,6 +28,12 @@ class FakeSlack
       @posts << JSON.parse(req.body).merge("authorization" => req["Authorization"], "ts" => ts)
       res["Content-Type"] = "application/json"
       res.body = JSON.generate({ ok: true, ts: ts })
+    end
+    # The stand-in for an interaction's response_url (card replacement).
+    @server.mount_proc "/response_url" do |req, res|
+      @interaction_responses << JSON.parse(req.body)
+      res["Content-Type"] = "application/json"
+      res.body = JSON.generate({ ok: true })
     end
     @server.mount_proc "/chat.update" do |req, res|
       @updates << JSON.parse(req.body).merge("authorization" => req["Authorization"])

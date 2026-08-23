@@ -21,6 +21,12 @@ feedback.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
 - New event `connection.searched` (query + hits).
+- Slack approvals are Block Kit cards: the tool's label and preview with
+  Approve/Deny buttons. Interactivity posts arrive on the same endpoint as
+  events (point both Request URLs at `/agent/v1/channels/slack/events`),
+  signature-verified the same way. A click resolves as the clicking user and
+  replaces the card; a dedup claim keeps buttons and the text protocol from
+  double-resolving. The text protocol is unchanged and stays the fallback.
 - Tools can describe their calls for approval cards: `self.label(arguments)`
   (one line) and `self.preview(arguments)` (markdown). The dev UI renders
   both — clamped, escaped, with the raw arguments kept visible as the record

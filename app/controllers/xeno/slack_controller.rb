@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 module Xeno
-  # The Slack Events API endpoint. The generic auth lambda is skipped — Slack's own request
-  # signature IS the authentication (verified in constant time), and it fails closed: no configured
-  # slack channel = 404, bad or stale signature = 401.
+  # The Slack endpoint — one URL for the Events API and interactivity (point both Request URLs
+  # here). The generic auth lambda is skipped — Slack's own request signature IS the
+  # authentication (verified in constant time), and it fails closed: no configured slack
+  # channel = 404, bad or stale signature = 401.
   class SlackController < ApiController # :nodoc:
     skip_before_action :authenticate!
 
@@ -20,7 +21,14 @@ module Xeno
         return head :unauthorized
       end
 
-      payload = JSON.parse(raw)
+      # Interactivity (button clicks) arrives form-encoded with the JSON in a `payload` field;
+      # events arrive as a JSON body. Both ack fast and process on the queue.
+      payload =
+        if request.media_type == "application/x-www-form-urlencoded"
+          JSON.parse(params.require(:payload))
+        else
+          JSON.parse(raw)
+        end
       return render json: { challenge: payload["challenge"] } if payload["type"] == "url_verification"
 
       enqueue_event(payload)
