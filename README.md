@@ -99,6 +99,8 @@ GET  /agent/v1/health
 
 Events are append-only rows with a per-session index. The stream endpoint serves Server-Sent Events (SSE) or NDJSON (`?format=ndjson`) and replays from any cursor (`?start_index=N`); the same table is your audit log.
 
+`GET /v1/sessions/:id/usage` reports the session's tokens and cost, summed from the per-attempt usage ledger — the same numbers the budgets enforce (retries count; compaction never shrinks them). The dev UI shows the same panel.
+
 ## Connections
 
 A connection declares a remote MCP server whose tools the agent can discover and call:

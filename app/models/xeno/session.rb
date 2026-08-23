@@ -160,6 +160,28 @@ module Xeno
       end
     end
 
+    # Tokens and cost for this session, summed from the per-attempt usage ledger — the same rows
+    # the budgets read, so retries and failed attempts count here too. Costs are the provider's
+    # own numbers; nil when the model has no pricing in the registry.
+    def usage_summary
+      # reorder(nil): the association carries a default order, which Postgres rejects around
+      # aggregates.
+      rows = chat.ruby_llm_usages.reorder(nil)
+      sums = rows.pick(
+        Arel.sql("SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens), " \
+                 "SUM(cache_write_tokens), SUM(thinking_tokens), SUM(total_cost), COUNT(*)")
+      ) || []
+      {
+        input_tokens: sums[0].to_i,
+        output_tokens: sums[1].to_i,
+        cache_read_tokens: sums[2].to_i,
+        cache_write_tokens: sums[3].to_i,
+        thinking_tokens: sums[4].to_i,
+        total_cost: sums[5]&.to_f,
+        entries: sums[6].to_i
+      }
+    end
+
     def emit(event_type, data = {})
       Event.append!(self, event_type, data)
     end

@@ -86,6 +86,16 @@
     </section>
 
     <section class="events">
+      <div class="usage">
+        <h2>Usage</h2>
+        <span title="Summed from the per-attempt ledger — retries included; compaction never shrinks it">
+          <strong><%= number_with_delimiter(@usage[:input_tokens]) %></strong> in ·
+          <strong><%= number_with_delimiter(@usage[:output_tokens]) %></strong> out
+          <% if @usage[:cache_read_tokens].positive? %> · <%= number_with_delimiter(@usage[:cache_read_tokens]) %> cache-read<% end %>
+          <% if @usage[:total_cost] %> · $<%= @usage[:total_cost].round(4) %><% end %>
+          · <%= @usage[:entries] %> <%= "call".pluralize(@usage[:entries]) %>
+        </span>
+      </div>
       <h2>Event stream <span class="live" id="live-dot">●</span></h2>
       <ol id="event-list" start="0">
         <% @events.each do |event| %>

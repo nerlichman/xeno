@@ -11,6 +11,7 @@ Xeno::Engine.routes.draw do
     post "sessions/:id/compact", to: "sessions#compact", as: :session_compact
     post "sessions/:id/reset", to: "sessions#reset", as: :session_reset
     get "sessions/:id/stream", to: "streams#show", as: :session_stream
+    get "sessions/:id/usage", to: "sessions#usage", as: :session_usage
 
     post "dev/schedules/:name", to: "dev#dispatch_schedule", as: :dev_schedule_dispatch
 

@@ -117,6 +117,13 @@ module Xeno
       render json: { session_id: session.id, turn_id: turn.id, status: "requested" }, status: :accepted
     end
 
+    # GET /v1/sessions/:id/usage — tokens and cost from the per-attempt usage ledger (the numbers
+    # the budgets enforce: every attempt counts, and compaction never shrinks them).
+    def usage
+      session = find_owned_session!
+      render json: { session_id: session.id, status: session.status }.merge(session.usage_summary)
+    end
+
     # POST /v1/sessions/:id/reset — retire the session (the /new command); releases the continuation
     # token so the same handle can start fresh.
     def reset

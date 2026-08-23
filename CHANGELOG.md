@@ -21,6 +21,9 @@ feedback.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
 - New event `connection.searched` (query + hits).
+- Per-session usage surface: `GET /v1/sessions/:id/usage` and a dev UI panel
+  report tokens and cost summed from the per-attempt ledger — the same rows
+  the budgets enforce, so retries count and compaction never shrinks them.
 - Inbound attachments: multipart `files` on the HTTP endpoints, a file picker
   in the dev UI, and Slack file shares (`files:read` scope) become RubyLLM
   attachments on the user message, stored via ActiveStorage so they survive

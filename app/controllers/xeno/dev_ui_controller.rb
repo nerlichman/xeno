@@ -21,6 +21,7 @@ module Xeno
 
     def show
       @session = Session.find(params[:id])
+      @usage = @session.usage_summary
       @messages = @session.chat.messages_association.order(:id)
       @pending_actions = Action.joins(:turn)
                                .where(xeno_turns: { session_id: @session.id }, status: "pending_approval")
