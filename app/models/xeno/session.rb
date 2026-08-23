@@ -59,7 +59,9 @@ module Xeno
     # Required whenever an earlier turn may still be mid-flight — appending user rows behind
     # unanswered tool calls would wedge every later generate.
     def stage_turn!(messages, definition: Xeno.definition, emit_received: true, defer_transcript: false)
-      contents = Array(messages)
+      # Not Array(): a single attachment-carrying message is a Hash, which Array() would split
+      # into pairs.
+      contents = messages.is_a?(Array) ? messages : [ messages ]
       transaction do
         unless defer_transcript
           # with_instructions triggers the first to_llm build, so a fresh chat record must get its
@@ -67,11 +69,11 @@ module Xeno
           # the stale system row.
           chat.apply_runtime_options!(definition.config.model_options)
           chat.with_instructions(definition.instructions_for(session: self))
-          contents.each { |content| chat.add_message(role: :user, content: content) }
+          contents.each { |content| Attachments.append_user_message!(chat, content) }
         end
         turn = Turn.append!(self, user_message: { contents: contents }, transcript_deferred: defer_transcript)
         if emit_received
-          contents.each { |content| emit("message.received", { content: content, turn_id: turn.id }) }
+          contents.each { |content| emit("message.received", received_event_data(content, turn)) }
         end
         emit("turn.started", { turn_id: turn.id, sequence: turn.sequence })
         turn
@@ -85,7 +87,7 @@ module Xeno
       if turns.active.exists?
         transaction do
           pending_messages.create!(payload: { "content" => content })
-          emit("message.received", { content: content, queued: true })
+          emit("message.received", received_event_data(content).merge(queued: true))
         end
         drain_pending_messages! if reload.waiting?
         nil
@@ -128,7 +130,7 @@ module Xeno
       when "running"
         transaction do
           pending_messages.create!(payload: { "content" => content })
-          emit("message.received", { content: content, queued: true, steer: true })
+          emit("message.received", received_event_data(content).merge(queued: true, steer: true))
         end
         chat.cancel! # cooperative; the runner settles, cancels, and drains
         nil
@@ -160,6 +162,16 @@ module Xeno
 
     def emit(event_type, data = {})
       Event.append!(self, event_type, data)
+    end
+
+    # message.received data: text plus an attachment count when the message carries files — never
+    # the payload hash, so consumers keep reading a plain string.
+    def received_event_data(content, turn = nil)
+      data = { content: Attachments.text_of(content) }
+      attachment_count = Attachments.blob_ids_of(content).size
+      data[:attachments] = attachment_count if attachment_count.positive?
+      data[:turn_id] = turn.id if turn
+      data
     end
 
     # Called before a turn dies with tool calls still unanswered: every dangling call gets a tool

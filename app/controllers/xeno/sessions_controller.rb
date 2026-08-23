@@ -7,9 +7,10 @@ module Xeno
   class SessionsController < ApiController # :nodoc:
     # POST /v1/sessions { message:, continuation_token: (optional) } Client-supplied tokens are
     # restricted to the reserved `http:` namespace — a crafted `slack:<channel>:<ts>` token would
-    # otherwise hijack which Slack thread the agent posts into.
+    # otherwise hijack which Slack thread the agent posts into. Multipart requests may add files
+    # under `files` (caps: config.max_attachment_bytes / attachment_content_types).
     def create
-      message = params.require(:message)
+      message = attach_files(params.require(:message))
       token = params[:continuation_token].presence
       if token && !token.start_with?("http:")
         return render json: { error: "client-supplied continuation_token must use the http: namespace" },
@@ -29,6 +30,8 @@ module Xeno
     rescue ActiveRecord::RecordNotUnique
       render json: { error: "continuation_token already in use by an active session" },
              status: :conflict
+    rescue Xeno::Error => e
+      render json: { error: e.message }, status: :unprocessable_entity
     end
 
     # POST /v1/sessions/:id/messages { message:, continuation_token:, steer: } steer: true stops the
@@ -45,11 +48,13 @@ module Xeno
         return render json: { error: "continuation_token missing or wrong" }, status: :forbidden
       end
 
-      content = params.require(:message)
+      content = attach_files(params.require(:message))
       steer = ActiveModel::Type::Boolean.new.cast(params[:steer])
       turn = steer ? session.steer!(content) : session.receive_message!(content)
       render json: { session_id: session.id, queued: turn.nil?, turn_id: turn&.id, steered: steer || nil }.compact,
              status: :accepted
+    rescue Xeno::Error => e
+      render json: { error: e.message }, status: :unprocessable_entity
     end
 
     # POST /v1/sessions/:id/inputs { action_id:, decision: approve|deny, reason: } or { action_id:, answer: }
@@ -124,6 +129,14 @@ module Xeno
       session.finish!("completed")
 
       render json: { session_id: session.id, released_continuation_token: released }
+    end
+
+    private
+
+    # The message payload with any multipart `files` stored as attachments. Cap violations raise
+    # Xeno::Error before anything reaches the session.
+    def attach_files(message)
+      Attachments.payload(message, Attachments.store_uploads!(params[:files]))
     end
   end
 end

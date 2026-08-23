@@ -1,8 +1,9 @@
 <div class="xeno-dev">
   <h1>xeno · dev chat</h1>
 
-  <%= form_with url: dev_sessions_path, method: :post, local: true, class: "new-chat" do |f| %>
+  <%= form_with url: dev_sessions_path, method: :post, local: true, multipart: true, class: "new-chat" do |f| %>
     <%= f.text_field :message, placeholder: "Start a conversation…", required: true, autofocus: true %>
+    <%= f.file_field :files, multiple: true, name: "files[]" %>
     <%= f.submit "Send" %>
   <% end %>
 

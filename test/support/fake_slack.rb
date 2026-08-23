@@ -7,13 +7,14 @@ require "webrick"
 require "json"
 
 class FakeSlack
-  attr_reader :posts, :updates, :interaction_responses
+  attr_reader :posts, :updates, :interaction_responses, :file_downloads
   attr_accessor :update_responses
 
   def initialize(port: 0)
     @posts = []
     @updates = []
     @interaction_responses = []
+    @file_downloads = []
     @update_responses = []
     @ts_counter = 0
     @mutex = Mutex.new
@@ -28,6 +29,13 @@ class FakeSlack
       @posts << JSON.parse(req.body).merge("authorization" => req["Authorization"], "ts" => ts)
       res["Content-Type"] = "application/json"
       res.body = JSON.generate({ ok: true, ts: ts })
+    end
+    # Serves file bytes for inbound-attachment tests (Slack's url_private_download stand-in);
+    # records the Authorization header so tests can prove the bot token was sent.
+    @server.mount_proc "/files/pixel.png" do |req, res|
+      @file_downloads << req["Authorization"]
+      res["Content-Type"] = "image/png"
+      res.body = "\x89PNG-fake-bytes".b
     end
     # The stand-in for an interaction's response_url (card replacement).
     @server.mount_proc "/response_url" do |req, res|

@@ -153,7 +153,7 @@ module Xeno
       contents = Array(turn.user_message&.fetch("contents", nil))
       ActiveRecord::Base.transaction do
         @chat.with_instructions(definition.instructions_for(session: session))
-        contents.each { |content| @chat.add_message(role: :user, content: content) }
+        contents.each { |content| Attachments.append_user_message!(@chat, content) }
         turn.fenced_update!(token, transcript_deferred: false)
       end
       sync_llm_messages

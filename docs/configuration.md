@@ -39,6 +39,16 @@ Per-agent override in `agent.rb`: `limits input_tokens:, output_tokens:`
 | `compaction_context_window` | `nil` | Fallback window (tokens) for models the registry doesn't know. `nil`: automatic compaction never triggers for them. |
 | `compaction_tail_turns` | `2` | Recent turns kept verbatim through a compaction. |
 
+## Attachments
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `max_attachment_bytes` | `10.megabytes` | Per-file size cap on inbound attachments. `nil`: unlimited. |
+| `attachment_content_types` | images, pdf, text, audio | Allow list of MIME types (`"image/*"` prefix globs work). `nil`: any type. |
+
+Both caps are checked before a byte is stored — for Slack shares, against Slack's
+metadata before the download too.
+
 ## HTTP and streaming
 
 | Setting | Default | Meaning |

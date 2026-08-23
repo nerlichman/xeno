@@ -20,6 +20,13 @@
           <% if message.content.present? %>
             <div class="content"><%= simple_format(message.content) %></div>
           <% end %>
+          <% if message.respond_to?(:attachments) && message.attachments.attached? %>
+            <div class="attachments">
+              <% message.attachments.each do |attachment| %>
+                <span class="attachment">📎 <%= attachment.filename %> (<%= number_to_human_size(attachment.byte_size) %>)</span>
+              <% end %>
+            </div>
+          <% end %>
         </div>
       <% end %>
 
@@ -62,8 +69,9 @@
       <% end %>
 
       <% if @session.active? %>
-        <%= form_with url: dev_session_message_path(@session), method: :post, local: true, class: "reply" do |f| %>
+        <%= form_with url: dev_session_message_path(@session), method: :post, local: true, multipart: true, class: "reply" do |f| %>
           <%= f.text_field :message, placeholder: "Reply…", required: true %>
+          <%= f.file_field :files, multiple: true, name: "files[]" %>
           <%= f.submit "Send" %>
           <label title="Stop the active turn and make this message the next one">
             <%= f.check_box :steer %> steer

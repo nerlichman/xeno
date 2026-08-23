@@ -323,8 +323,10 @@ module Xeno
 
       def handle_message(event)
         text = strip_mention(event["text"].to_s).strip
-        return if text.empty?
+        blobs = store_files(event["files"])
+        return if text.empty? && blobs.empty?
 
+        content = Attachments.payload(text, blobs)
         channel_id = event["channel"]
         thread_ts = event["thread_ts"] || event["ts"]
         token = "slack:#{channel_id}:#{thread_ts}"
@@ -337,10 +339,43 @@ module Xeno
 
         session = Session.find_by(continuation_token: token)
         if session&.active?
-          continue_session(session, text, principal)
+          continue_session(session, content, principal)
         else
-          Session.start!(message: text, channel: "slack", principal: principal, continuation_token: token)
+          Session.start!(message: content, channel: "slack", principal: principal, continuation_token: token)
         end
+      end
+
+      # Shared files become attachments (files:read scope). Caps are checked against Slack's
+      # metadata before the download and against the actual bytes after; a file over the caps is
+      # skipped with a warning, never a dropped message.
+      def store_files(files)
+        Array(files).filter_map do |file|
+          Attachments.validate!(filename: file["name"], content_type: file["mimetype"],
+                                byte_size: file["size"])
+          bytes = download_file(file["url_private_download"] || file["url_private"])
+          next nil unless bytes
+
+          Attachments.store!(io: StringIO.new(bytes), filename: file["name"],
+                             content_type: file["mimetype"], byte_size: bytes.bytesize)
+        rescue Xeno::Error => e
+          Rails.logger.warn("xeno: slack file #{file['name']} skipped: #{e.message}")
+          nil
+        end
+      end
+
+      def download_file(url)
+        return nil if url.blank?
+
+        uri = URI(url)
+        request = Net::HTTP::Get.new(uri)
+        request["Authorization"] = "Bearer #{bot_token}"
+        response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", read_timeout: 30) do |http|
+          http.request(request)
+        end
+        return response.body if response.is_a?(Net::HTTPSuccess)
+
+        Rails.logger.warn("xeno: slack file download failed: #{response.code}")
+        nil
       end
 
       # A reply into a waiting thread resolves the first pending input;
@@ -350,7 +385,8 @@ module Xeno
       # - questions with choices: match by 1-based index, label, or exact
       #   option text; no match holds.
       # - free-form questions: any text is the answer.
-      def continue_session(session, text, principal)
+      def continue_session(session, content, principal)
+        text = Attachments.text_of(content)
         pending = Action.joins(:turn)
                         .where(xeno_turns: { session_id: session.id }, status: "pending_approval")
                         .order(:id)
@@ -362,17 +398,17 @@ module Xeno
             if answer
               Inputs.answer!(pending, answer, principal: principal)
             else
-              session.receive_message!(text) # held; the question stays pending
+              session.receive_message!(content) # held; the question stays pending
             end
           elsif APPROVE_WORDS.include?(text.downcase)
             resolve_input(pending, "approved", principal)
           elsif DENY_WORDS.include?(text.downcase)
             resolve_input(pending, "denied", principal)
           else
-            session.receive_message!(text) # held; the approval stays pending
+            session.receive_message!(content) # held; the approval stays pending
           end
         else
-          session.receive_message!(text)
+          session.receive_message!(content)
         end
       end
 

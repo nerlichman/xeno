@@ -21,6 +21,14 @@ feedback.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
 - New event `connection.searched` (query + hits).
+- Inbound attachments: multipart `files` on the HTTP endpoints, a file picker
+  in the dev UI, and Slack file shares (`files:read` scope) become RubyLLM
+  attachments on the user message, stored via ActiveStorage so they survive
+  restarts and replays. Caps: `config.max_attachment_bytes` (default 10 MB)
+  and `config.attachment_content_types` (allow list, `image/*` globs),
+  checked before a byte is stored. Standalone sets ActiveStorage up at boot
+  (Disk service under storage/files); mounted apps run
+  `bin/rails active_storage:install` once.
 - Slack approvals are Block Kit cards: the tool's label and preview with
   Approve/Deny buttons. Interactivity posts arrive on the same endpoint as
   events (point both Request URLs at `/agent/v1/channels/slack/events`),

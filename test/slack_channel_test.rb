@@ -405,6 +405,46 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_equal "dm reply", @fake_slack.posts.sole["text"]
   end
 
+  test "a shared file becomes an attachment on the user message (files:read)" do
+    seen_parts = nil
+    start_fake_llm do |body|
+      seen_parts = body["messages"].filter_map { |m| m["content"] if m["content"].is_a?(Array) }.flatten
+      FakeLLM.text("nice screenshot")
+    end
+
+    event = mention_event("<@BOT1> look at this", channel: "C30", ts: "8000.1")
+    event[:event][:files] = [ {
+      name: "pixel.png", mimetype: "image/png", size: 15,
+      url_private_download: "#{@fake_slack.url}/files/pixel.png"
+    } ]
+    perform_enqueued_jobs { signed_post(event) }
+
+    session = Xeno::Session.order(:id).last
+    user_row = session.chat.messages_association.where(role: "user").sole
+    assert_equal "pixel.png", user_row.attachments.sole.filename.to_s
+    assert_equal "Bearer xoxb-test-token", @fake_slack.file_downloads.sole,
+                 "the download must carry the bot token (files:read)"
+    assert(seen_parts&.any? { |part| part["type"] == "image_url" })
+    assert_equal "nice screenshot", @fake_slack.posts.last["text"]
+  end
+
+  test "a shared file over the caps is skipped, the message still lands" do
+    start_fake_llm { |_body| FakeLLM.text("noted, no file") }
+
+    event = mention_event("<@BOT1> heavy file", channel: "C31", ts: "8100.1")
+    event[:event][:files] = [ {
+      name: "video.mov", mimetype: "video/quicktime", size: 900_000_000,
+      url_private_download: "#{@fake_slack.url}/files/pixel.png"
+    } ]
+    perform_enqueued_jobs { signed_post(event) }
+
+    session = Xeno::Session.order(:id).last
+    user_row = session.chat.messages_association.where(role: "user").sole
+    assert_equal "heavy file", user_row.content
+    assert_not user_row.attachments.attached?
+    assert_empty @fake_slack.file_downloads, "over-cap files are never downloaded"
+  end
+
   test "the approval prompt carries a Block Kit card: label, preview, buttons" do
     _session, action = park_on_charge(channel: "C20", ts: "7000.1")
 

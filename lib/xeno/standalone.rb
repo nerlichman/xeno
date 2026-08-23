@@ -19,6 +19,7 @@ require "active_record/railtie"
 require "active_job/railtie"
 require "action_controller/railtie"
 require "action_view/railtie"
+require "active_storage/engine"
 
 # A config.ru-only app has no Bundler.require(*Rails.groups); pull in what the scaffolded Gemfile
 # provides.
@@ -49,6 +50,13 @@ module Xeno
 
     # One durable file under storage/ for everything: app rows + queue.
     config.paths["db/migrate"] = [ Xeno::Engine.root.join("db", "migrate").to_s ]
+
+    # Inbound attachments land on disk under storage/files (the blobs' rows live in the same
+    # SQLite file as everything else).
+    config.active_storage.service = :xeno_local
+    config.active_storage.service_configurations = {
+      "xeno_local" => { "service" => "Disk", "root" => APP_ROOT.join("storage", "files").to_s }
+    }
 
     def config.database_configuration
       {
@@ -115,7 +123,12 @@ module Xeno
     end
 
     def migrate!
-      ActiveRecord::MigrationContext.new([ Xeno::Engine.root.join("db", "migrate").to_s ]).migrate
+      migration_paths = [
+        Xeno::Engine.root.join("db", "migrate").to_s,
+        # ActiveStorage's own tables, straight from the gem (what active_storage:install copies).
+        File.join(Gem::Specification.find_by_name("activestorage").gem_dir, "db", "migrate")
+      ]
+      ActiveRecord::MigrationContext.new(migration_paths).migrate
 
       connection = ActiveRecord::Base.lease_connection
       unless connection.table_exists?("solid_queue_jobs")

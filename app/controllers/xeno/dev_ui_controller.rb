@@ -12,7 +12,7 @@ module Xeno
 
     def create
       session_record = Session.start!(
-        message: params.require(:message),
+        message: message_with_files,
         channel: "dev",
         principal: { "user" => "dev-ui" }
       )
@@ -30,7 +30,7 @@ module Xeno
 
     def message
       session_record = Session.find(params[:id])
-      content = params.require(:message)
+      content = message_with_files
       if ActiveModel::Type::Boolean.new.cast(params[:steer])
         session_record.steer!(content)
       else
@@ -64,6 +64,10 @@ module Xeno
     end
 
     private
+
+    def message_with_files
+      Attachments.payload(params.require(:message), Attachments.store_uploads!(params[:files]))
+    end
 
     def ensure_development
       head :not_found unless Xeno.dev_routes_enabled?

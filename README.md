@@ -141,6 +141,21 @@ When the agent parks on an approval, a Block Kit card lands in the thread — th
 
 Replies post at turn completion by default; `stream_replies true` in the channel block opts into post-then-edit streaming.
 
+Files shared in the thread become attachments the model can read — add the `files:read` scope to your Slack app. Size and type caps apply (see below); a file over the caps is skipped with a logged warning while the message still lands.
+
+## Attachments
+
+Inbound files reach the model as RubyLLM attachments, stored via ActiveStorage on the user's message row so they survive restarts and replays like everything else. Three ways in: multipart `files` on the HTTP endpoints, the dev UI's file picker, and Slack shares. Two caps guard the door, checked before a byte is stored:
+
+```ruby
+Xeno.configure do |config|
+  config.max_attachment_bytes = 10.megabytes            # nil = unlimited
+  config.attachment_content_types = %w[image/* application/pdf text/plain]
+end
+```
+
+Standalone apps get ActiveStorage automatically (files under `storage/files`). Mounted apps run `bin/rails active_storage:install` once; without it, uploads return a clear error and everything else works.
+
 ## Schedules
 
 A schedule is a markdown file with a cron line:

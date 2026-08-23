@@ -49,6 +49,11 @@ module Xeno
     # `stopping?` (Solid Queue implements it; adapters that don't return false).
     attr_accessor :stopping_check
 
+    # Inbound attachment caps, checked before a byte is stored. max_attachment_bytes: nil =
+    # unlimited size. attachment_content_types: an allow list of MIME types ("image/*" prefix
+    # globs work); nil = any type.
+    attr_accessor :max_attachment_bytes, :attachment_content_types
+
     # Fail-closed HTTP auth lambda. Receives the request; a falsy return is a 401; a truthy return
     # becomes the request principal.
     attr_accessor :authenticate
@@ -81,6 +86,12 @@ module Xeno
       @compaction_context_window = nil
       @compaction_tail_turns = 2
       @stopping_check = nil
+      @max_attachment_bytes = 10 * 1024 * 1024
+      @attachment_content_types = %w[
+        image/png image/jpeg image/gif image/webp
+        application/pdf text/plain text/markdown text/csv
+        audio/mpeg audio/wav
+      ]
       @authenticate = nil
       @stream_poll_interval = 0.25
       @stream_catch_up_batch = 500
