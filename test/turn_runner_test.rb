@@ -195,6 +195,28 @@ class TurnRunnerTest < ActiveSupport::TestCase
     assert_includes session.events.pluck(:event_type), "turn.failed"
   end
 
+  test "no-progress guard fails the turn when tool results stop anchoring to their calls" do
+    start_fake_llm do |_body|
+      FakeLLM.tool_call("echo", { text: "stuck" }, id: "call_wedge")
+    end
+    definition = TestDefinition.new(tools: { "echo" => Echo })
+    session, turn = start_session(definition)
+
+    runner = Xeno::TurnRunner.new(turn, definition: definition)
+    # The park-seam wedge: a foreign execution path writes tool results that never anchor to
+    # their call, so the unanswered set never shrinks. Without the guard this loops forever.
+    def runner.inject_result(call, content)
+      @chat.add_message(role: :tool, content: content, tool_call_id: nil)
+    end
+
+    assert_equal :failed, runner.run
+
+    assert_equal "failed", turn.reload.status
+    assert_match(/no progress/, turn.error["message"])
+    assert_includes session.events.pluck(:event_type), "turn.failed"
+    assert_equal 1, turn.actions.count, "the wedged call must be recorded exactly once, never re-executed"
+  end
+
   test "poisoned turn (attempts exhausted) fails on claim" do
     start_fake_llm
     definition = TestDefinition.new

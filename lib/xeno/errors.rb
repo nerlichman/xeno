@@ -21,6 +21,11 @@ module Xeno
   # The per-turn runaway guard tripped.
   class MaxStepsExceeded < Error; end
 
+  # A resolve iteration left the unanswered tool calls exactly as it found them: the answers are
+  # not sticking to their calls, and another iteration would read the same transcript and do the
+  # same nothing. Deterministic turn failure instead of a loop spinning at full CPU.
+  class NoProgress < Error; end
+
   # A session token budget is spent: raised BEFORE the model call that would overspend.
   # Deterministic turn failure; reset recovers the session.
   class BudgetExceeded < Error

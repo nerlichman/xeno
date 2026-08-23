@@ -52,15 +52,19 @@ module Xeno
       remove_crash_artifacts
       stage_deferred_transcript!
 
+      previously_unanswered = nil
       loop do
         checkpoint_shutdown!
 
         calls = unanswered_tool_calls
         if calls.any?
+          detect_no_progress!(previously_unanswered, calls)
+          previously_unanswered = calls.map(&:id)
           resolve_tool_calls(calls)
         elsif @chat.complete?
           break
         else
+          previously_unanswered = nil
           generate_step
         end
       end
@@ -89,7 +93,7 @@ module Xeno
       })
       fail_turn(e)
       :failed
-    rescue Xeno::MaxStepsExceeded => e
+    rescue Xeno::MaxStepsExceeded, Xeno::NoProgress => e
       fail_turn(e)
       :failed
     rescue Xeno::Fenced
@@ -144,6 +148,18 @@ module Xeno
         turn.fenced_update!(token, transcript_deferred: false)
       end
       sync_llm_messages
+    end
+
+    # A resolve iteration answers every call in its batch or raises (Parked, at minimum). Reading
+    # the same unanswered set twice in a row means the answers are not sticking — a foreign
+    # execution path left a call the transcript cannot answer (observed live in the park-seam
+    # spike) — and every further iteration would repeat it. Fail the turn instead.
+    def detect_no_progress!(previously_unanswered, calls)
+      ids = calls.map(&:id)
+      return unless ids == previously_unanswered
+
+      raise Xeno::NoProgress,
+            "resolve loop made no progress: tool call(s) #{ids.join(', ')} still unanswered after a full iteration"
     end
 
     # Unanswered tool calls from the last assistant message, in request order.

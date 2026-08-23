@@ -27,6 +27,10 @@ feedback.
 - A compaction summary row no longer carries the provider metadata of the
   assistant message it replaced. Thinking, citations, server tool calls and the
   raw provider content all reset when a row is repurposed into a summary.
+- A turn whose tool results stop anchoring to their calls now fails
+  deterministically (`turn.failed`) instead of spinning the resolve loop at
+  full CPU. The runner detects an iteration that leaves the unanswered calls
+  exactly as it found them and raises `Xeno::NoProgress`.
 
 ## [0.0.2] - 2026-08-13
 
