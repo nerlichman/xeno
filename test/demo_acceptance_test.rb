@@ -143,7 +143,11 @@ class DemoAcceptanceTest < ActiveSupport::TestCase
           "queue schema load failed"
 
         # --- processes: web + worker ---
-        server = spawn_process("bin/rails", "server", "-p", SERVER_PORT.to_s, log: File.join(tmp, "server.log"))
+        # Own pidfile: the dummy's shared tmp/pids/server.pid can hold a live (or recycled) pid
+        # from script/demo.sh, and puma refuses to boot over it — the suite's one historical
+        # intermittent failure.
+        server = spawn_process("bin/rails", "server", "-p", SERVER_PORT.to_s,
+                               "-P", File.join(tmp, "server.pid"), log: File.join(tmp, "server.log"))
         wait_until("server health") do
           http(:get, "/agent/v1/health").is_a?(Net::HTTPSuccess) rescue false
         end

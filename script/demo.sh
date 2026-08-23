@@ -48,7 +48,9 @@ sleep 1
 
 say "Starting the app server on :$PORT and ONE Solid Queue worker"
 set -m
-bin/rails server -p "$PORT" >/tmp/xeno_demo_server.log 2>&1 &
+# Own pidfile: sharing the dummy's tmp/pids/server.pid with the acceptance test caused
+# refuse-to-boot flakes when a pid lingered or got recycled.
+bin/rails server -p "$PORT" -P /tmp/xeno_demo_server.pid >/tmp/xeno_demo_server.log 2>&1 &
 PIDS+=($!)
 bin/rails solid_queue:start >/tmp/xeno_demo_worker1.log 2>&1 &
 WORKER=$!
