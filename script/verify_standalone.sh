@@ -32,6 +32,18 @@ trap cleanup EXIT
 
 say() { printf "\n\033[1;35m▶ %s\033[0m\n" "$*"; }
 db() { sqlite3 "$WORKDIR/demo_agent/storage/xeno_development.sqlite3" "$1"; }
+db_is() { [ "$(db "$1")" = "$2" ]; }
+
+# Polls a command until it succeeds; fails the run after WAIT_TIMEOUT seconds instead of hanging.
+WAIT_TIMEOUT="${WAIT_TIMEOUT:-120}"
+wait_until() {
+  local what="$1"; shift
+  local deadline=$((SECONDS + WAIT_TIMEOUT))
+  until "$@"; do
+    if (( SECONDS >= deadline )); then echo "FAIL: timed out after ${WAIT_TIMEOUT}s waiting for $what"; exit 1; fi
+    sleep 0.3
+  done
+}
 
 # A zombie from an aborted run would collide on the port.
 lsof -ti ":$PORT" 2>/dev/null | xargs kill -9 2>/dev/null || true
@@ -90,7 +102,7 @@ start_server() {
     >>/tmp/xeno_standalone_server.log 2>&1 &
   SERVER=$!
   PIDS+=($SERVER)
-  until curl -sf "$BASE/agent/v1/health" >/dev/null; do sleep 0.3; done
+  wait_until "the server to boot" curl -sf -o /dev/null "$BASE/agent/v1/health"
 }
 start_server
 echo "one process: puma $SERVER (queue included)"
@@ -103,7 +115,7 @@ SESSION_ID=$(ruby -rjson -e 'puts JSON.parse(ARGV[0])["session_id"]' "$CREATE")
 [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "null" ] || { echo "FAIL: no session id"; exit 1; }
 
 say "2) the in-process queue runs the turn and parks on the approval"
-until [ "$(db "SELECT status FROM xeno_sessions WHERE id = $SESSION_ID")" = "waiting" ]; do sleep 0.4; done
+wait_until "the session to park" db_is "SELECT status FROM xeno_sessions WHERE id = $SESSION_ID" waiting
 echo "session: waiting; charge log: $( [ -f "$CHARGE_LOG" ] && cat "$CHARGE_LOG" || echo '(empty)')"
 
 say "3) kill -9 the WHOLE app (web and queue die together)"
@@ -118,7 +130,7 @@ curl -s -X POST "$BASE/agent/v1/sessions/$SESSION_ID/inputs" -H "Content-Type: a
 echo
 
 say "5) resume completes; the stream shows the story"
-until [ "$(db "SELECT status FROM xeno_turns WHERE session_id = $SESSION_ID")" = "completed" ]; do sleep 0.4; done
+wait_until "the turn to complete" db_is "SELECT status FROM xeno_turns WHERE session_id = $SESSION_ID" completed
 curl -sN --max-time 2 "$BASE/agent/v1/sessions/$SESSION_ID/stream?start_index=0" | grep "^event: " || true
 
 FINAL=$(db "SELECT content FROM xeno_messages WHERE chat_id = (SELECT chat_id FROM xeno_sessions WHERE id = $SESSION_ID) ORDER BY id DESC LIMIT 1")

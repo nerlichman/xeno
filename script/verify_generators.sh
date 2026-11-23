@@ -17,8 +17,8 @@ echo "=== workdir: $WORKDIR"
 cd "$WORKDIR"
 rm -rf demo_app
 
-echo "=== rails new demo_app"
-rails _8.1.3.1_ new demo_app --skip-git --skip-bundle --skip-docker --skip-ci --skip-kamal --skip-solid --quiet
+echo "=== rails new demo_app (with the Rails in xeno's bundle)"
+BUNDLE_GEMFILE="$XENO_PATH/Gemfile" bundle exec rails new demo_app --skip-git --skip-bundle --skip-docker --skip-ci --skip-kamal --skip-solid --quiet
 
 cd demo_app
 
