@@ -30,6 +30,25 @@ class ConnectionRunnerTest < ActiveSupport::TestCase
     end
   end
 
+  test "a stdio server gets only what env: gives it, unless inherit_env passes the whole environment" do
+    env_server = File.expand_path("integration_scripts/mcp_env_server.rb", __dir__)
+    ENV["XENO_TEST_PARENT_ONLY"] = "from-parent"
+    connection = ->(name, **options) do
+      Xeno::Connection.new(name) do
+        description "Reports the server's environment."
+        transport :stdio, command: [ RbConfig.ruby, env_server ], env: { "XENO_TEST_GIVEN" => "given" }, **options
+      end
+    end
+    isolated = connection.call(:isolated)
+    inherited = connection.call(:inherited, inherit_env: true)
+
+    assert_equal "given", isolated.call_tool("read_env", { name: "XENO_TEST_GIVEN" })
+    assert_equal "(unset)", isolated.call_tool("read_env", { name: "XENO_TEST_PARENT_ONLY" })
+    assert_equal "from-parent", inherited.call_tool("read_env", { name: "XENO_TEST_PARENT_ONLY" })
+  ensure
+    ENV.delete("XENO_TEST_PARENT_ONLY")
+  end
+
   def definition_for(connection)
     TestDefinition.new(connections: { "billing" => connection })
   end

@@ -23,7 +23,11 @@ end
 - `description` is **required** and model-facing: `connection_search` matches against it, so
   write it in the words the model would search for.
 - `transport :http, url:` speaks Streamable HTTP; `transport :stdio, command: [...]` spawns
-  the server as a child of this process (options: `env:`, `read_timeout:`).
+  the server as a child of this process (options: `env:`, `inherit_env:`, `read_timeout:`).
+  The child does not inherit this process's environment: it gets `HOME`, `LOGNAME`, `PATH`,
+  `SHELL`, `TERM`, `USER`, `GEM_HOME` and `GEM_PATH`, plus whatever `env:` sets. Pass a
+  token or proxy setting the server needs through `env:`, or set `inherit_env: true` to
+  hand it the whole environment, secrets included.
 - Exactly one of `allow`/`block` filters the remote surface by bare tool name. Prefer `allow`:
   the smallest surface that works is the safest. Omitting both exposes everything and logs a
   boot warning.

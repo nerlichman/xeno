@@ -61,7 +61,9 @@ module Xeno
     #   transport :stdio, command: ["npx", "-y", "@example/mcp-server"]
     #
     # +:stdio+ spawns the command as a child of this process; it dies with the process, which is
-    # exactly right — a parked session holds no connection.
+    # exactly right — a parked session holds no connection. The child sees only the variables in
+    # +env:+ plus a few basics such as PATH and HOME; +inherit_env: true+ hands it this process's
+    # whole environment.
     def transport(kind = nil, **options)
       unless kind.nil?
         @transport_kind = kind.to_sym
@@ -182,7 +184,8 @@ module Xeno
         command = Array(@transport_options[:command]).map(&:to_s)
         transport = MCP::Client::Stdio.new(
           command: command.first, args: command.drop(1),
-          env: @transport_options[:env], read_timeout: @transport_options.fetch(:read_timeout, 30)
+          env: @transport_options[:env], inherit_env: @transport_options.fetch(:inherit_env, false),
+          read_timeout: @transport_options.fetch(:read_timeout, 30)
         )
         MCP::Client.new(transport: transport)
       end.tap(&:connect)

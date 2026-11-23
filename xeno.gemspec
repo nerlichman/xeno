@@ -30,7 +30,7 @@ Gem::Specification.new do |spec|
 
   spec.required_ruby_version = ">= 3.2"
 
-  spec.add_dependency "mcp", "~> 1.3"
+  spec.add_dependency "mcp", "~> 1.10"
   spec.add_dependency "rails", ">= 8.1.4"
   spec.add_dependency "ruby_llm", "~> 2.2"
 end

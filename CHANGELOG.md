@@ -10,7 +10,9 @@ after the API has held still through early-adopter feedback.
 ### Added
 
 - MCP connections: `agent/connections/<name>.rb` declares a remote MCP server
-  (Streamable HTTP or stdio, official `mcp` gem pinned `~> 1.3`). Remote tools
+  (Streamable HTTP or stdio, official `mcp` gem `~> 1.10`). A stdio server gets
+  only the variables its `env:` sets plus a few basics such as `PATH` and `HOME`;
+  `inherit_env: true` hands it the whole environment. Remote tools
   stay out of the toolset — the model discovers them with the built-in
   `connection_search` tool and runs them with `connection_call` under
   `<connection>__<tool>` names. Connection-level approval policies gate every
