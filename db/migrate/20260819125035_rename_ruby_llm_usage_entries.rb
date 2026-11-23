@@ -26,6 +26,10 @@ class RenameRubyLlmUsageEntries < ActiveRecord::Migration[8.1]
     return unless table_exists?(OLD_TABLE)
 
     if table_exists?(NEW_TABLE)
+      # An app that ran RubyLLM's own installer already has the new table, and the old one is
+      # the empty copy CreateRubyLlmTables made beside it.
+      return drop_table(OLD_TABLE) if select_value("SELECT 1 FROM #{OLD_TABLE}").nil?
+
       raise "Both #{OLD_TABLE} and #{NEW_TABLE} exist. Merge or remove one before running this migration."
     end
 
@@ -34,15 +38,18 @@ class RenameRubyLlmUsageEntries < ActiveRecord::Migration[8.1]
 
   # Found by the column it constrains rather than by its expression, so the name
   # Rails derived for it — under whichever table name it was added — never has to
-  # be guessed. Runs whether or not the rename above did anything.
+  # be guessed. Runs whether or not the rename above did anything. Widened by union:
+  # an operation the old check accepted stays accepted, so no existing row fails it.
   def widen_operation_constraint
+    accepted = []
     connection.check_constraints(NEW_TABLE).each do |constraint|
       next unless constraint.expression.include?("operation")
 
+      accepted |= constraint.expression.scan(/'(\w+)'/).flatten
       remove_check_constraint NEW_TABLE, constraint.expression, name: constraint.name
     end
 
-    operations = RECORDED_OPERATIONS.map { |operation| connection.quote(operation) }.join(', ')
+    operations = RECORDED_OPERATIONS.union(accepted).map { |operation| connection.quote(operation) }.join(', ')
     add_check_constraint NEW_TABLE, "operation IN (#{operations})"
   end
 end
