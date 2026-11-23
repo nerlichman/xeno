@@ -16,11 +16,11 @@ module Xeno
       return unless store.respond_to?(:none?) && store.none?
 
       Rails.logger.info "xeno: first boot — refreshing the model registry"
-      RubyLLM.models.refresh!
+      RubyLLM.models.refresh
       Rails.logger.info "xeno: model registry ready (#{store.count} models)"
     rescue StandardError => error
       Rails.logger.warn "xeno: model registry refresh failed (#{error.class}: #{error.message}). " \
-                        "Continuing; run RubyLLM.models.refresh! manually if a model fails to resolve."
+                        "Continuing; run RubyLLM.models.refresh manually if a model fails to resolve."
     end
   end
 end

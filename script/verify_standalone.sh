@@ -11,7 +11,6 @@ export LC_ALL="${LC_ALL:-en_US.UTF-8}"
 export RUBYOPT="-Eutf-8"
 
 XENO_PATH="$(cd "$(dirname "$0")/.." && pwd)"
-RUBY_LLM_PATH="$(cd "$XENO_PATH/../ruby_llm-original" && pwd)"
 WORKDIR="${1:-$(mktemp -d)}"
 PORT=3413
 FAKE_PORT=4667
@@ -57,9 +56,8 @@ ruby "$XENO_PATH/exe/xeno" new demo_agent
 cd demo_agent
 ls -A
 
-# Local checkouts for both gems — no network during verification.
+# xeno from this checkout; everything else, ruby_llm included, from the scaffold's Gemfile.
 ruby -e 'g = File.read("Gemfile"); File.write("Gemfile", g.sub(%(gem "xeno"), %(gem "xeno", path: "'"$XENO_PATH"'")))'
-ruby -e 'g = File.read("Gemfile"); File.write("Gemfile", g.sub(/^gem "ruby_llm".*$/, %(gem "ruby_llm", path: "'"$RUBY_LLM_PATH"'")))'
 
 say "bundle install"
 bundle install --quiet

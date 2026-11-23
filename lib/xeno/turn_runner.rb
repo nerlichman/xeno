@@ -382,7 +382,7 @@ module Xeno
                 tool = tool_class.new
                 tool.session = session
                 tool.definition = definition if tool.respond_to?(:definition=)
-                with_heartbeat { tool.call(arguments, tool_call: call) }
+                with_heartbeat { tool.call(tool_call: call, **arguments) }
               end
               stringify_result(result)
             rescue StandardError => e

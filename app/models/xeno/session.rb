@@ -132,7 +132,7 @@ module Xeno
           pending_messages.create!(payload: { "content" => content })
           emit("message.received", received_event_data(content).merge(queued: true, steer: true))
         end
-        chat.cancel! # cooperative; the runner settles, cancels, and drains
+        chat.cancel # cooperative; the runner settles, cancels, and drains
         nil
       else # pending or waiting — no process owns it; replace it now
         transaction do

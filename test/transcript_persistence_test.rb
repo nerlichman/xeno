@@ -50,14 +50,15 @@ class TranscriptPersistenceTest < ActiveSupport::TestCase
     refute chat.complete?
     call = response.tool_calls.values.first
     assert_equal "charge_card", call.name
-    assert_equal "call_charge_001", call.id
+    assert_equal "call_charge_001", call.provider_call_id
 
     # Persistence checks: user message + assistant message + tool_calls row.
     chat_id = chat.id
     assert_equal 2, Xeno::Message.where(chat_id: chat_id).count
     assistant_row = Xeno::Message.where(chat_id: chat_id, role: "assistant").sole
     tool_call_row = RubyLLM::ActiveRecord::ToolCall.where(message: assistant_row).sole
-    assert_equal "call_charge_001", tool_call_row.tool_call_id
+    assert_equal call.id, tool_call_row.tool_call_id
+    assert_equal "call_charge_001", tool_call_row.provider_call_id
     assert_equal({ "amount_cents" => 4200 }, tool_call_row.arguments)
 
     # --- process death: drop every in-memory object ---
@@ -73,14 +74,15 @@ class TranscriptPersistenceTest < ActiveSupport::TestCase
     pending = revived.to_llm.messages.last.tool_calls
     revived_call = pending.values.first
     assert_equal "charge_card", revived_call.name
-    assert_equal "call_charge_001", revived_call.id
+    assert_equal call.id, revived_call.id
+    assert_equal "call_charge_001", revived_call.provider_call_id
     assert_equal({ "amount_cents" => 4200 }, revived_call.arguments)
 
     # --- the human approved; runtime performed the charge, injects the result ---
     result_row = revived.add_message(
       role: :tool,
       content: JSON.generate({ status: "succeeded", charge_id: "ch_42" }),
-      tool_call_id: "call_charge_001"
+      tool_call_id: revived_call.id
     )
     assert_equal result_row, tool_call_row.reload.result,
       "tool result row must link back to the tool call it answers"
@@ -106,28 +108,24 @@ class TranscriptPersistenceTest < ActiveSupport::TestCase
     # neither we nor RubyLLM ever ran it.
   end
 
-  test "hazard: killed mid-generate leaves a blank assistant row that flips complete?" do
-    start_fake_llm(&charge_card_script)
+  test "a blank assistant row left by a mid-generate kill reads as unfinished and stays off the wire" do
+    fake = start_fake_llm
 
     chat = build_chat_record
     chat.ask_later("Charge $42.")
 
-    # Simulate the crash window: before_message has created the blank
-    # assistant row, then the process dies before persist_message_completion.
-    blank = chat.messages_association.create!(role: :assistant, content: "")
+    # Simulate the crash window: a streamed call persisted the blank
+    # assistant row, then the process died before the response arrived.
+    chat.messages_association.create!(role: :assistant, content: "")
 
     revived = Xeno::Chat.find(chat.id)
     revived.assume_model_exists = true
 
-    # The blank row makes the transcript look finished — resume logic MUST
-    # clean trailing blank assistant rows before deciding anything.
-    assert revived.complete?,
-      "documents the hazard: blank assistant row reads as a completed turn"
+    refute revived.complete?, "a blank assistant row is not a reply"
 
-    blank.destroy
-    revived2 = Xeno::Chat.find(chat.id)
-    revived2.assume_model_exists = true
-    refute revived2.complete?, "after cleanup the turn is correctly unfinished"
+    revived.generate
+    assert_equal %w[user], fake.requests.last["messages"].map { |m| m["role"] },
+      "the blank row is left out of the next request"
   end
 
   test "add_message round-trips provider reasoning through the columns" do

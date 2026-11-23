@@ -121,6 +121,16 @@ class AgentDefinitionTest < ActiveSupport::TestCase
     end
   end
 
+  test "a parameter named tool_call is rejected: RubyLLM passes the call under that keyword" do
+    clashing = Class.new(Xeno::Tool) { parameter :tool_call, description: "clashes" }
+    with_agent_dir({ "instructions.md" => "hi", "tools/clashing.rb" => "" }) do |root|
+      definition = load_definition(root, resolver: ->(_slug) { clashing })
+      messages = definition.diagnostics.map(&:message)
+      assert messages.any? { |m| m.include?("clashing.rb") && m.include?("tool_call is reserved") }
+      assert_empty definition.tools
+    end
+  end
+
   test "tool_name keeps the _tool suffix so the slug-keyed lookup (and the approval gate) matches" do
     charge_card_tool = Class.new(Xeno::Tool)
     Xeno::Tools.const_set(:ChargeCardTool, charge_card_tool)

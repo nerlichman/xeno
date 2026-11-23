@@ -113,7 +113,25 @@ class TurnRunnerTest < ActiveSupport::TestCase
 
     action = turn.actions.sole
     assert_equal "completed", action.status
-    assert_includes action.output["content"], "call_rt_aware"
+    assert_equal action.tool_call_id, JSON.parse(action.output["content"])["call_id"]
+  end
+
+  test "the tool's own result reaches the transcript and the next request" do
+    fake = start_fake_llm do |body|
+      if FakeLLM.tool_result?(body)
+        FakeLLM.text("echoed!")
+      else
+        FakeLLM.tool_call("echo", { text: "yo" }, id: "call_rt_result")
+      end
+    end
+    definition = TestDefinition.new(tools: { "echo" => Echo })
+    session, turn = start_session(definition)
+
+    assert_equal :completed, Xeno::TurnRunner.new(turn, definition: definition).run
+
+    result = session.chat.messages_association.where(role: "tool").sole.content
+    assert_equal({ "echoed" => "yo" }, JSON.parse(result))
+    assert_equal result, fake.requests.last["messages"].last["content"]
   end
 
   test "recorded tool calls are never re-executed after a mid-turn failure" do

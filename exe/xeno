@@ -26,9 +26,6 @@ when "new"
     source "https://rubygems.org"
 
     gem "xeno"
-    # RubyLLM v2 is unreleased and the published 1.16.0 gem is incompatible;
-    # xeno is built against this exact commit. Drop the pin at RubyLLM v2 GA.
-    gem "ruby_llm", github: "crmne/ruby_llm", ref: "9ca2c002"
     # Loads .env at boot. Remove if you manage secrets another way.
     gem "dotenv"
     gem "puma"
@@ -101,7 +98,7 @@ when "new"
     - `agent/agent.rb` — model choice and provider keys (loaded from .env).
     - `agent/connections/` — remote MCP servers the agent can reach (one file per connection; see the .example there and docs/connections.md in the gem).
 
-    Do not unpin, bump, or remove the `ruby_llm` git ref in the Gemfile: xeno is built against that exact commit, and both upstream main and the released gem are incompatible. The pin goes away at RubyLLM v2 GA.
+    xeno requires RubyLLM 2.2 (`ruby_llm ~> 2.2`) and brings it in itself: do not add a different `ruby_llm` version to the Gemfile.
 
     After any change under `agent/`, run `xeno info` — it prints the resolved agent and flags misnamed or misplaced files. `xeno server` runs the app; the dev chat UI is at /agent/dev.
   AGENTS

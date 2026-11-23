@@ -88,7 +88,7 @@ module Xeno
       return render json: { error: "no active turn" }, status: :conflict unless turn
 
       if turn.status == "running"
-        session.chat.cancel!
+        session.chat.cancel
         render json: { turn_id: turn.id, cancelling: true }, status: :accepted
       else
         # Settle BEFORE cancelling: a parked turn's assistant tool_calls are still unanswered, and
@@ -131,7 +131,7 @@ module Xeno
 
       return render json: { error: "session already finished" }, status: :gone unless session.active?
 
-      session.chat.cancel! if session.turns.where(status: "running").exists?
+      session.chat.cancel if session.turns.where(status: "running").exists?
       released = session.continuation_token
       session.finish!("completed")
 

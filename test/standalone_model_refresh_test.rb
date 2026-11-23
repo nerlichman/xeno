@@ -38,13 +38,13 @@ class StandaloneModelRefreshTest < ActiveSupport::TestCase
   def with_refresh_stub(body = nil)
     calls = []
     models = RubyLLM.models
-    models.define_singleton_method(:refresh!) do |*args|
+    models.define_singleton_method(:refresh) do |*args|
       calls << args
       body&.call
     end
     yield
     calls
   ensure
-    models.singleton_class.remove_method(:refresh!)
+    models.singleton_class.remove_method(:refresh)
   end
 end

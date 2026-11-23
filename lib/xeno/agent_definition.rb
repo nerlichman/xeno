@@ -164,6 +164,13 @@ module Xeno
           next
         end
 
+        # RubyLLM passes the ToolCall to execute under this keyword, so a model argument with the
+        # same name could never reach the tool.
+        if klass.declared_parameters.key?(:tool_call)
+          error "tools/#{file.basename}: tool_call is reserved for RubyLLM — rename the parameter"
+          next
+        end
+
         tools[slug] = klass
       end
     end

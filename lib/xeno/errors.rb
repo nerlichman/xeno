@@ -7,7 +7,7 @@ module Xeno
   # abort without touching anything else.
   class Fenced < Error; end
 
-  # Raised (internally) to park the turn: pending actions need human input. Never RubyLLM's cancel!
+  # Raised (internally) to park the turn: pending actions need human input. Never RubyLLM's cancel
   # — its cleanup destroys in-flight rows.
   class Parked < Error
     attr_reader :actions

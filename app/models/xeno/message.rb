@@ -2,18 +2,10 @@
 
 module Xeno
   class Message < ApplicationRecord
-    acts_as_message chat_class: "Xeno::Chat"
-
-    # Inbound files ride message rows as ActiveStorage attachments; RubyLLM reads them back into
-    # the provider payload from here. Declared only when ActiveStorage is actually installed
-    # (tables present) — an app without it keeps working, minus uploads.
-    def self.attachments_supported?
-      defined?(ActiveStorage::Blob) && ActiveStorage::Blob.table_exists?
-    rescue ActiveRecord::ActiveRecordError
-      false
-    end
-
-    has_many_attached :attachments if respond_to?(:has_many_attached) && attachments_supported?
+    # RubyLLM declares has_many_attached :attachments here whenever Active Storage is loaded, and
+    # inbound files ride those attachments. broadcasts: false keeps a host's
+    # config.broadcast_messages from streaming xeno's transcript over Turbo.
+    acts_as_message chat_class: "Xeno::Chat", broadcasts: false
 
     # Identity, the owning chat, and the text itself are all a repurposed row keeps. Every other
     # column described the utterance the row used to be, so it resets to its schema default —

@@ -41,7 +41,7 @@ class FakeLLMHarnessTest < ActiveSupport::TestCase
     refute chat.complete?
     call = response.tool_calls.values.first
     assert_equal "noop", call.name
-    assert_equal "call_noop_1", call.id
+    assert_equal "call_noop_1", call.provider_call_id
 
     chat.add_message(role: :tool, content: "result-injected", tool_call_id: call.id)
     final = chat.generate

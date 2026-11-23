@@ -36,7 +36,7 @@ class HardeningTest < ActiveSupport::TestCase
     session, turn = start_session(definition)
 
     # A cancel that raced the previous turn's completion leaves the flag set.
-    session.chat.cancel!
+    session.chat.cancel
     assert session.chat.reload.cancelled?
 
     assert_equal :completed, Xeno::TurnRunner.new(turn, definition: definition).run

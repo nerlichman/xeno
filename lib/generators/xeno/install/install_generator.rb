@@ -18,7 +18,12 @@ module Xeno
       end
 
       def install_migrations
-        rake "xeno:install:migrations" unless options[:skip_migrations]
+        return if options[:skip_migrations]
+
+        rake "xeno:install:migrations"
+        # Once Active Storage is loaded, RubyLLM loads message attachments with every transcript, so
+        # its tables must exist.
+        rake "active_storage:install" if defined?(ActiveStorage::Engine)
       end
 
       def scaffold_agent
@@ -44,7 +49,7 @@ module Xeno
 
             The agent/ directory uses the xeno gem. Before changing it, read
             the gem's docs: `bundle show xeno`, then README.md and
-            docs/runtime.md there. Never unpin the ruby_llm git ref.
+            docs/runtime.md there.
 
         NEXT
       end

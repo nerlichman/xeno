@@ -3,8 +3,7 @@
 Format follows [Keep a Changelog](https://keepachangelog.com); versions follow
 [SemVer](https://semver.org). **xeno is on the `0.0.x` preview line: any release may
 change anything.** `0.1.0` will mark the first release we consider usable in anger:
-after RubyLLM v2 GA is absorbed and the API has held still through early-adopter
-feedback.
+after the API has held still through early-adopter feedback.
 
 ## [Unreleased]
 
@@ -65,14 +64,38 @@ feedback.
 
 ### Changed
 
-- The `ruby_llm` pin moved from `be80b6f1` to `9ca2c002` (45 commits of upstream
-  work). Existing installs need the new migrations (`bin/rails
-  xeno:install:migrations` then `db:migrate`): the per-attempt usage ledger is now
-  `ruby_llm_usages`, and its operation check constraint accepts the full set of
-  operations the ledger records.
+- xeno runs on the released RubyLLM 2.2 (`ruby_llm ~> 2.2`) instead of a pinned
+  git commit, and requires Rails 8.1.4 or newer, the first release whose JSON
+  decoding works with json 3. The scaffold Gemfile no longer pins `ruby_llm`.
+  Existing installs need the new migrations (`bin/rails xeno:install:migrations`
+  then `db:migrate`): the per-attempt usage ledger is now `ruby_llm_usages`, its
+  operation check accepts every operation RubyLLM 2.2 records, and the RubyLLM
+  tables gain the columns and tables 2.2 reads and writes. Migrate first, then
+  restart every worker on the new version at once: a worker still on the old
+  version would send RubyLLM's own tool-call ids to the provider.
+- Tool-call ids are RubyLLM's own ids (UUIDs) for calls made after the upgrade:
+  `xeno_actions.tool_call_id`, the `call_id` in `input.requested` and
+  `action.result`, the ids in `actions.requested` and `step.completed`, and
+  `tool_call.id` inside a tool body. The provider's id is kept in
+  `ruby_llm_tool_calls.provider_call_id` and is still the one sent on the wire.
+  Rows written before the upgrade keep the provider's id.
+- An agent without a `model` line runs on RubyLLM 2.2's default model,
+  `gpt-6.1-sol` (it was `gpt-5.4`). Set `model` to stay on a specific one.
+- Mounted installs need ActiveStorage's tables: RubyLLM 2.2 declares the message
+  attachments itself and loads them with every transcript, so an app that loads
+  ActiveStorage without its tables fails on the first session.
+  `bin/rails g xeno:install` now copies ActiveStorage's migrations; an existing
+  install runs `bin/rails active_storage:install` and migrates once.
+- A tool parameter named `tool_call` is reported by `xeno info` and the tool is
+  not loaded: RubyLLM passes the call under that keyword.
+- xeno's transcript messages never broadcast over Turbo, even when the host app
+  sets `RubyLLM.config.broadcast_messages`.
 
 ### Fixed
 
+- The mounted quick start works again. `bundle add xeno` on 0.0.2 resolves the
+  released RubyLLM 2.2, and the first session failed with
+  `unknown attribute 'unlisted_at'`.
 - A compaction summary row no longer carries the provider metadata of the
   assistant message it replaced. Thinking, citations, server tool calls and the
   raw provider content all reset when a row is repurposed into a summary.

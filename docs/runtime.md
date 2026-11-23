@@ -39,9 +39,10 @@ Rules inherited from the RubyLLM v2 investigation (each empirically verified):
 
 1. Never `complete` (a turn must bound its model calls) or `run_tools` (no approval
    gate, no per-call action checkpoint). The runner IS the loop.
-2. A killed process leaves a blank assistant row (`before_message` persists it before
-   the HTTP call) that makes `complete?` read true — trailing blank assistant rows are
-   deleted on entry.
+2. A process killed during a streamed model call can leave a blank assistant row
+   (`before_message` persists it before the HTTP call). RubyLLM does not count a blank
+   row as a reply and leaves it out of requests; trailing blank assistant rows are
+   still deleted on entry, so no crash artifact stays in the transcript.
 3. Tool results are injected via Rails `add_message`, which persists every column the
    message model carries — thinking, citations, reasoning and the raw provider
    content all survive the round trip.

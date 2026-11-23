@@ -7,6 +7,10 @@ module Xeno
   class Chat < ApplicationRecord
     acts_as_chat message_class: "Xeno::Message"
 
+    # RubyLLM nullifies a destroyed chat's usage rows, but xeno's ledger rows must name their chat,
+    # so they are deleted with it instead. Prepended to run before that nullify.
+    before_destroy(prepend: true) { RubyLLM::ActiveRecord::Usage.where(chat: self).delete_all }
+
     # assume_model_exists and protocol are runtime attributes, not columns, so a freshly loaded
     # record loses them and the first to_llm build resolves the model strictly — ModelNotFoundError
     # on the session's second message for a custom model. Every entry point re-applies them from the

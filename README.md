@@ -4,8 +4,7 @@ xeno is a framework for durable AI agents. Built on Rails, it runs standalone (`
 
 A xeno agent is a session that survives restarts and deploys mid-turn, waits days for a human approval without holding a process, and resumes exactly where it stopped. Under the hood, xeno composes [RubyLLM](https://rubyllm.com) for model calls with ActiveJob and ActiveRecord for durability.
 
-> [!WARNING]
-> xeno currently tracks RubyLLM v2 (unreleased), pinned to git ref [`9ca2c002`](https://github.com/crmne/ruby_llm/commit/9ca2c002). The released `ruby_llm` gem (1.16.0) is not compatible. Standalone apps get the pin from the scaffold's Gemfile. If your Rails app already uses a released `ruby_llm`, xeno cannot run alongside it today. This resolves at RubyLLM v2 GA, when xeno switches to the released gem.
+xeno requires Ruby 3.2 or newer, Rails 8.1.4 or newer, and RubyLLM 2.2 (`ruby_llm ~> 2.2`).
 
 ## The filesystem is the authoring interface
 
@@ -46,7 +45,7 @@ bin/rails g xeno:install
 bin/rails db:migrate
 ```
 
-The generator creates `agent/` at your app root and mounts the engine at `/agent`. Tools are your domain code: they call your models, policies, and credentials directly, with no connector layer in between.
+The generator creates `agent/` at your app root and mounts the engine at `/agent`. It also copies ActiveStorage's migrations, since RubyLLM keeps message attachments there and loads them with every transcript. Tools are your domain code: they call your models, policies, and credentials directly, with no connector layer in between.
 
 ## A minimal example
 
@@ -160,7 +159,7 @@ Xeno.configure do |config|
 end
 ```
 
-Standalone apps get ActiveStorage automatically (files under `storage/files`). Mounted apps run `bin/rails active_storage:install` once; without it, uploads return a clear error and everything else works.
+Standalone apps get ActiveStorage automatically (files under `storage/files`). In mounted apps, `bin/rails g xeno:install` copies ActiveStorage's migrations; an app that installed xeno before that runs `bin/rails active_storage:install` and migrates once.
 
 ## Testing your agent
 
@@ -211,12 +210,12 @@ Model ids resolve against RubyLLM's registry, and models released after the gem'
 
 ```bash
 # mounted
-bin/rails runner "RubyLLM.models.refresh!"
+bin/rails runner "RubyLLM.models.refresh"
 ```
 
 ```bash
 # standalone
-bundle exec ruby -r dotenv/load -r xeno/standalone -e 'Xeno.rails_app; Xeno.definition; RubyLLM.models.refresh!'
+bundle exec ruby -r dotenv/load -r xeno/standalone -e 'Xeno.rails_app; Xeno.definition; RubyLLM.models.refresh'
 ```
 
 Or bypass the registry per model with `model "the-id", provider: :openai, assume_model_exists: true`. Automatic compaction then needs `config.compaction_context_window`, since the registry cannot supply the window.
@@ -252,6 +251,6 @@ Tests run against a scripted fake server: no network, no keys, no flake. The kil
 
 ## Status: preview (0.0.x)
 
-xeno is an early preview with no production mileage yet; anything may change between 0.0.x releases. It targets RubyLLM v2 (unreleased, pinned to a known-good commit; see the warning above); the pin drops at v2 GA. `0.1.0` will mark the first release we consider stable enough to build on. See [CHANGELOG.md](CHANGELOG.md).
+xeno is an early preview with no production mileage yet; anything may change between 0.0.x releases. It runs on the released RubyLLM 2.2. `0.1.0` will mark the first release we consider stable enough to build on. See [CHANGELOG.md](CHANGELOG.md).
 
 MIT License.

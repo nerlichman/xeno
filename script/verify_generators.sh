@@ -10,7 +10,6 @@ export LC_ALL="${LC_ALL:-en_US.UTF-8}"
 export RUBYOPT="-Eutf-8"
 
 XENO_PATH="$(cd "$(dirname "$0")/.." && pwd)"
-RUBY_LLM_PATH="$(cd "$XENO_PATH/../ruby_llm-original" && pwd)"
 WORKDIR="${1:-$(mktemp -d)}"
 
 echo "=== workdir: $WORKDIR"
@@ -25,7 +24,6 @@ cd demo_app
 cat >> Gemfile <<GEMS
 
 gem "xeno", path: "$XENO_PATH"
-gem "ruby_llm", path: "$RUBY_LLM_PATH"
 gem "webrick" # the verification driver's fake LLM server
 GEMS
 

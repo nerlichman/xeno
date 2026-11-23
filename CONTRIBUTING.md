@@ -13,10 +13,6 @@ bin/rails test          # the whole suite — offline, deterministic fake LLM, n
 If your shell lacks a UTF-8 locale (some CI images), export
 `LC_ALL=en_US.UTF-8 RUBYOPT=-Eutf-8` first.
 
-Until RubyLLM v2 is released, the Gemfile resolves `ruby_llm` from a pinned git
-commit (or a local sibling checkout when present). The pin is load-bearing; see the
-comment in the Gemfile.
-
 ## Making changes
 
 - Every behavioral change lands with a test; bug fixes include a regression test that
