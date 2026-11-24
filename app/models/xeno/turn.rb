@@ -44,6 +44,18 @@ module Xeno
       TurnJob.perform_later(id)
     end
 
+    # Whether +principal+ is who this turn runs for. A turn without a principal (single-tenant
+    # mode) runs for anyone.
+    def requested_by?(principal)
+      self.principal.nil? || Inputs.same_principal?(self.principal, principal)
+    end
+
+    # Whether a message from +principal+ steers this turn: it is a message turn that has not
+    # ended, and the message comes from its requester.
+    def joinable_by?(principal)
+      kind_message? && (pending? || running?) && requested_by?(principal)
+    end
+
     # The atomic claim. Returns the fencing token, or nil when another worker owns the turn or it
     # isn't claimable. Claimable: pending, or running with a stale heartbeat. Poison turns fail here
     # instead of retrying forever.

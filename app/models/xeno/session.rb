@@ -83,34 +83,81 @@ module Xeno
     end
 
     # The channel entry point for follow-up messages. +principal+ is who sent it (default: the
-    # session's own). While a turn is active the message queues in pending_messages and folds into
-    # a next turn; a parked session drains immediately, so the message becomes a visible staged
-    # turn. An idle session stages and enqueues right away.
-    def receive_message!(content, principal: self.principal)
-      if turns.active.exists?
-        transaction do
+    # session's own). Where the message goes depends on the session's active turn:
+    #
+    # - none: it starts a turn, staged and enqueued at once.
+    # - running or not yet started, and +principal+ is the turn's requester: it joins the turn,
+    #   reaching the model at the next model call. <tt>steer: false</tt> makes it wait instead.
+    # - parked: a message that answers the oldest open question answers it. Otherwise one from the
+    #   requester withdraws every unanswered approval and question (the calls end denied, without
+    #   running) and joins the turn, which resumes; the turn cannot end until its requester acts,
+    #   so +steer+ makes no difference here.
+    # - otherwise it waits for the turn to end and becomes a turn of its own, under its sender. On
+    #   a parked session it is staged at once, as a visible turn.
+    #
+    # Returns the turn the message went to, or nil when it waits.
+    def receive_message!(content, principal: self.principal, steer: true, definition: Xeno.definition)
+      staged = nil
+      turn = transaction do
+        reload(lock: true) # the session row first, as parking, resolving and reset take it
+        active = turns.active.order(:sequence).first
+
+        if active.nil?
+          staged = stage_turn!(content, principal: principal, definition: definition)
+        elsif active.waiting? && answer_open_question!(active, content, principal)
+          active
+        elsif active.waiting? && active.requested_by?(principal)
+          withdraw_open_inputs!(active)
+          join_turn!(active, content, principal)
+        elsif steer && active.joinable_by?(principal)
+          join_turn!(active, content, principal)
+        else
           pending_messages.create!(payload: { "content" => content }, principal: principal)
           emit("message.received", received_event_data(content).merge(queued: true))
+          nil
         end
-        drain_pending_messages! if reload.waiting?
-        nil
-      else
-        turn = stage_turn!(content, principal: principal)
-        turn.enqueue!
-        turn
+      end
+
+      staged&.enqueue!
+      drain_pending_messages!(definition: definition) if turn.nil? && reload.waiting?
+      turn
+    end
+
+    # Same as receive_message! with steering, kept for callers that ask for it by name.
+    def steer!(content, principal: self.principal, definition: Xeno.definition)
+      receive_message!(content, principal: principal, steer: true, definition: definition)
+    end
+
+    # Ends every unanswered approval and question of a parked +turn+ without running it: a new
+    # message from the requester takes their place. Answers already given stand.
+    def withdraw_open_inputs!(turn) # :nodoc:
+      turn.actions.where(status: "pending_approval").order(:id).lock.each do |action|
+        result = action.kind_question? ? WITHDRAWN_QUESTION : WITHDRAWN_APPROVAL
+        action.update!(status: "denied", output: { "content" => result, "withdrawn" => true })
+        Inputs.mirror_decision(action, "denied")
       end
     end
 
+    WITHDRAWN_APPROVAL = JSON.generate({
+      denied: true, withdrawn: true,
+      reason: "A new message from the user withdrew this request before anyone answered it; the call did not run."
+    })
+    WITHDRAWN_QUESTION = JSON.generate({
+      withdrawn: true, reason: "A new message from the user arrived instead of an answer."
+    })
+    private_constant :WITHDRAWN_APPROVAL, :WITHDRAWN_QUESTION
+
     # Folds the queued messages into next turns, one per run of messages from the same sender,
-    # each running as that sender. Called when a turn parks or ends and on messages to a parked
-    # session. Returns the first staged turn. Always defers the transcript: a drained turn may sit
-    # behind unanswered tool calls, so its user rows are written only at claim — turn order and
-    # transcript order can never diverge. Row locks make a racing drain fold each message exactly
-    # once.
+    # each running as that sender. Messages that joined a turn which then ended without taking
+    # them (failed or cancelled) fold the same way. Called when a turn parks or ends and on
+    # messages to a parked session. Returns the first staged turn. Always defers the transcript:
+    # a drained turn may sit behind unanswered tool calls, so its user rows are written only at
+    # claim — turn order and transcript order can never diverge. Row locks make a racing drain
+    # fold each message exactly once.
     def drain_pending_messages!(definition: Xeno.definition)
       staged = []
       transaction do
-        queued = pending_messages.order(:id).lock.to_a
+        queued = pending_messages.order(:id).lock.to_a.reject { |message| message.turn&.active? }
         queued.chunk_while { |a, b| Inputs.same_principal?(a.principal, b.principal) }.each do |run|
           staged << stage_turn!(run.map { |m| m.payload["content"] }, principal: run.first.principal,
                                 definition: definition, emit_received: false, defer_transcript: true)
@@ -118,39 +165,6 @@ module Xeno
         end
       end
       staged.first
-    end
-
-    # Steering (opt-in per message): stop what the agent is doing and make this message the next
-    # turn. A parked or pending turn settles its dangling tool calls and cancels immediately; a
-    # running turn cancels cooperatively at the next step boundary. If the cancel loses the race
-    # with a completing turn, steering degrades to a normal follow-up — never an error.
-    def steer!(content, principal: self.principal, definition: Xeno.definition)
-      turn = turns.active.order(:sequence).first
-
-      case turn&.status
-      when nil # idle: steer degrades to a plain follow-up message
-        staged = stage_turn!(content, principal: principal, definition: definition)
-        staged.enqueue!
-        staged
-      when "running"
-        transaction do
-          pending_messages.create!(payload: { "content" => content }, principal: principal)
-          emit("message.received", received_event_data(content).merge(queued: true, steer: true))
-        end
-        chat.cancel # cooperative; the runner settles, cancels, and drains
-        nil
-      else # pending or waiting — no process owns it; replace it now
-        transaction do
-          reload(lock: true) # the session row first, as parking and resolving take it
-          settle_unanswered_tool_calls!(turn, reason: "steered by user")
-          turn.update!(status: "cancelled")
-          emit("turn.cancelled", { turn_id: turn.id, steer: true })
-          update!(status: "running") if waiting?
-        end
-        staged = stage_turn!(content, principal: principal, definition: definition)
-        staged.enqueue!
-        staged
-      end
     end
 
     # Stages a compaction turn (summarize-and-replace, executed by the runner under a normal claim).
@@ -250,6 +264,31 @@ module Xeno
       end
     end
     private :cancel_open_turns!
+
+    # Answers the oldest open input of a parked turn with this message when it is a question the
+    # message answers (any text for a free-form one, a matching choice otherwise), and returns
+    # whether it did. A message carrying files answers nothing.
+    def answer_open_question!(turn, content, principal)
+      oldest = turn.actions.where(status: "pending_approval").order(:id).first
+      return false unless oldest&.kind_question? && Attachments.blob_ids_of(content).empty?
+
+      answer = Inputs.match_answer(oldest, Attachments.text_of(content))
+      return false unless answer
+
+      Inputs.answer!(oldest, answer, principal: principal)
+      true
+    end
+    private :answer_open_question!
+
+    # The message waits as a queue row bound to +turn+, which takes it at its next model call;
+    # a parked turn resumes for it.
+    def join_turn!(turn, content, principal)
+      pending_messages.create!(payload: { "content" => content }, principal: principal, turn: turn)
+      emit("message.received", received_event_data(content, turn).merge(joined: true))
+      Inputs.resume_turn(turn) if turn.waiting?
+      turn
+    end
+    private :join_turn!
 
     # The session-scoped KV store (see Xeno::SessionState).
     def state

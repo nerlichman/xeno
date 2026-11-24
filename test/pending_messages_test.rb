@@ -14,8 +14,9 @@ class PendingMessagesTest < ActiveSupport::TestCase
     turn1 = session.turns.order(:sequence).last
 
     # A message lands while turn 1 is still active (pending counts: the job
-    # hasn't finished). It must queue, not start a competing turn.
-    assert_nil session.receive_message!("second (arrived mid-turn)")
+    # hasn't finished). Sent with steer: false it must queue, not join turn 1
+    # or start a competing turn.
+    assert_nil session.receive_message!("second (arrived mid-turn)", steer: false)
     assert_equal 1, session.pending_messages.count
     assert_equal 1, session.turns.count
 
@@ -45,8 +46,8 @@ class PendingMessagesTest < ActiveSupport::TestCase
     session = Xeno::Session.open!(message: "first", definition: definition)
     turn1 = session.turns.order(:sequence).last
 
-    session.receive_message!("two")
-    session.receive_message!("three")
+    session.receive_message!("two", steer: false)
+    session.receive_message!("three", steer: false)
     assert_equal 2, session.pending_messages.count
 
     Xeno::TurnRunner.new(turn1, definition: definition).run

@@ -39,9 +39,9 @@ module Xeno
       render json: { error: e.message }, status: :unprocessable_entity
     end
 
-    # POST /v1/sessions/:id/messages { message:, continuation_token:, steer: } steer: true stops the
-    # active turn (settled safely) and makes this message the next turn instead of queueing behind
-    # the current work.
+    # POST /v1/sessions/:id/messages { message:, continuation_token:, steer: } The message joins
+    # the active turn at its next model call; steer: false waits for the turn to end instead (see
+    # Session#receive_message!). The response says which: joined, queued, or a new turn_id.
     def message
       session = find_owned_session!
 
@@ -54,13 +54,10 @@ module Xeno
       end
 
       content = attach_files(params.require(:message))
-      steer = ActiveModel::Type::Boolean.new.cast(params[:steer])
-      turn = if steer
-        session.steer!(content, principal: current_principal)
-      else
-        session.receive_message!(content, principal: current_principal)
-      end
-      render json: { session_id: session.id, queued: turn.nil?, turn_id: turn&.id, steered: steer || nil }.compact,
+      steer = ActiveModel::Type::Boolean.new.cast(params[:steer]) != false
+      turn = session.receive_message!(content, principal: current_principal, steer: steer)
+      joined = turn && !turn.previously_new_record?
+      render json: { session_id: session.id, queued: turn.nil?, turn_id: turn&.id, joined: joined || nil }.compact,
              status: :accepted
     rescue Xeno::Error => e
       render json: { error: e.message }, status: :unprocessable_entity

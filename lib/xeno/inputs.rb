@@ -80,6 +80,22 @@ module Xeno
         requester.values_at("user_id", "team_id") == responder.values_at("user_id", "team_id")
     end
 
+    # The answer +text+ gives to a question: any text for a free-form one; for one with choices,
+    # the choice it names by 1-based number or by label, ignoring case. nil when it answers
+    # nothing.
+    def match_answer(action, text)
+      choices = Array(action.input&.dig("choices")).map(&:to_s)
+      return text if choices.empty?
+
+      normalized = text.strip
+      if normalized.match?(/\A\d+\z/)
+        index = normalized.to_i
+        return choices[index - 1] if index.between?(1, choices.size)
+      end
+
+      choices.find { |choice| choice.casecmp?(normalized) }
+    end
+
     def approvers_policy(tool_name, definition)
       tool_class = definition.tools[tool_name.to_s]
       return tool_class.approvers if tool_class.respond_to?(:approvers)

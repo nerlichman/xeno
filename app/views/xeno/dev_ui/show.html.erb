@@ -76,8 +76,8 @@
           <%= f.text_field :message, placeholder: "Reply…", required: true %>
           <%= f.file_field :files, multiple: true, name: "files[]" %>
           <%= f.submit "Send" %>
-          <label title="Stop the active turn and make this message the next one">
-            <%= f.check_box :steer %> steer
+          <label title="Join the active turn; unchecked, wait for it to end">
+            <%= f.check_box :steer, checked: true %> steer
           </label>
         <% end %>
         <%= form_with url: dev_session_compact_path(@session), method: :post, local: true, class: "inline" do |f| %>

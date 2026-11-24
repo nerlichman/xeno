@@ -510,15 +510,13 @@ module Xeno
         uri.scheme == "https" && (host == "slack.com" || host.end_with?(".slack.com"))
       end
 
-      # A reply into a waiting thread resolves the first pending input;
-      # an unrelated reply is held as the next message — never an
-      # auto-deny, never a forced answer.
-      # - approvals: approve/deny words resolve when the sender may answer
-      #   (see Xeno::Inputs); anything else holds.
-      # - questions with choices: match by 1-based index, label, or exact
-      #   option text; no match holds.
+      # A reply into a waiting thread first tries to answer the oldest pending input; anything
+      # else is an ordinary message (see Xeno::Session#receive_message!), so the requester's
+      # reply withdraws what is pending and everyone else's waits for the turn to end.
+      # - approvals: approve/deny words resolve when the sender may answer (see Xeno::Inputs).
+      # - questions with choices: match by 1-based index or label.
       # - free-form questions: any text is the answer.
-      # - a reply carrying files always holds, files included.
+      # - a reply carrying files never answers.
       def continue_session(session, content, principal)
         text = Attachments.text_of(content)
         pending = Action.joins(:turn)
@@ -528,21 +526,13 @@ module Xeno
 
         if pending && session.status == "waiting" && Attachments.blob_ids_of(content).empty?
           if pending.kind == "question"
-            answer = match_answer(pending, text)
-            if answer
-              resolve_input(pending, "answered", principal, answer: answer)
-            else
-              session.receive_message!(content, principal: principal) # held; the question stays pending
-            end
+            answer = Inputs.match_answer(pending, text)
+            return resolve_input(pending, "answered", principal, answer: answer) if answer
           elsif (decision = text_decision(text))
-            refused = resolve_input(pending, decision, principal) == :refused
-            session.receive_message!(content, principal: principal) if refused # held; the approval stays pending
-          else
-            session.receive_message!(content, principal: principal) # held; the approval stays pending
+            return unless resolve_input(pending, decision, principal) == :refused
           end
-        else
-          session.receive_message!(content, principal: principal)
         end
+        session.receive_message!(content, principal: principal)
       end
 
       def text_decision(text)
@@ -551,20 +541,6 @@ module Xeno
         elsif DENY_WORDS.include?(text.downcase)
           "denied"
         end
-      end
-
-      # The resolved answer for a question, or nil to hold the reply.
-      def match_answer(action, text)
-        choices = Array(action.input&.dig("choices")).map(&:to_s)
-        return text if choices.empty? # free-form: any text answers
-
-        normalized = text.strip
-        if normalized.match?(/\A\d+\z/)
-          index = normalized.to_i
-          return choices[index - 1] if index.between?(1, choices.size)
-        end
-
-        choices.find { |choice| choice.casecmp?(normalized) }
       end
 
       def strip_mention(text)

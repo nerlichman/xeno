@@ -240,7 +240,7 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_equal "great, Tue it is", @fake_slack.posts.last["text"]
   end
 
-  test "question choices resolve by index, by case-insensitive label, and unrelated replies are held" do
+  test "question choices resolve by index, by case-insensitive label, and someone else's unrelated reply is held" do
     start_fake_llm do |body|
       if FakeLLM.tool_result_in_current_turn?(body)
         answer = JSON.parse(body["messages"].select { |m| m["role"] == "tool" }.last["content"])["answer"]
@@ -257,9 +257,10 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     session = Xeno::Session.order(:id).last
     question = Xeno::Action.joins(:turn).where(xeno_turns: { session_id: session.id }).sole
 
-    # An unrelated reply is HELD: queued as the next message, never a forced answer.
+    # Someone else's unrelated reply is HELD: queued as the next message, never a forced answer.
     perform_enqueued_jobs do
-      signed_post(mention_event("actually what's the weather like?", channel: "C90", ts: "9500.2", thread_ts: "9500.1"))
+      signed_post(mention_event("actually what's the weather like?", channel: "C90", ts: "9500.2", thread_ts: "9500.1",
+                                                                  user: "U9"))
     end
     assert_equal "pending_approval", question.reload.status, "the question survives an unrelated reply"
     held = session.turns.order(:sequence).last
@@ -504,18 +505,63 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_empty @fake_slack.file_downloads, "over-cap files are never downloaded"
   end
 
-  test "an approval word that carries a file is held with its file, never an answer" do
-    _session, action = park_on_charge(channel: "C32", ts: "8200.1")
+  test "an approval word that carries a file is never an answer: the requester's withdraws, the file rides along" do
+    start_fake_llm do |body|
+      if FakeLLM.tool_result?(body)
+        FakeLLM.text("got your file instead")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: 4200 }, id: "call_file_word")
+      end
+    end
+    perform_enqueued_jobs { signed_post(mention_event("charge me", channel: "C32", ts: "8200.1")) }
+    session = Xeno::Session.order(:id).last
+    action = session.turns.sole.actions.sole
     event = mention_event("approve", channel: "C32", ts: "8200.2", thread_ts: "8200.1")
     event[:event][:files] = [ { name: "pixel.png", mimetype: "image/png", size: 15,
                                 url_private_download: "#{@fake_slack.url}/files/pixel.png" } ]
 
     perform_enqueued_jobs { signed_post(event) }
 
-    assert_equal "pending_approval", action.reload.status
-    held = action.turn.session.turns.order(:sequence).last.user_message["contents"].sole
-    assert_equal "approve", held["text"]
-    assert_equal 1, held["blob_ids"].size, "the file rides along with the held message"
+    assert_equal "denied", action.reload.status, "a reply carrying files never approves"
+    assert JSON.parse(action.output["content"])["withdrawn"]
+    assert_equal 1, session.turns.count, "the same turn went on with the reply"
+    user_row = session.chat.messages_association.where(role: "user").order(:id).last
+    assert_equal "approve", user_row.content
+    assert_equal "pixel.png", user_row.attachments.sole.filename.to_s, "the file rides along"
+    assert_equal "got your file instead", @fake_slack.posts.last["text"]
+  end
+
+  test "the requester's reply that answers nothing withdraws the approval; someone else's waits" do
+    @channel.thread_replies(true)
+    charge_log = File.join(Dir.mktmpdir, "charges.txt")
+    ENV["CHARGE_LOG"] = charge_log
+    start_fake_llm do |body|
+      if FakeLLM.tool_result?(body)
+        FakeLLM.text("ok, not charging: #{FakeLLM.last_user_content(body)}")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: 4200 }, id: "call_withdraw_reply")
+      end
+    end
+    perform_enqueued_jobs { signed_post(mention_event("charge me", channel: "C33", ts: "8300.1")) }
+    session = Xeno::Session.order(:id).last
+    action = session.turns.sole.actions.sole
+
+    perform_enqueued_jobs do
+      signed_post(channel_message_event("hold on, wrong card?", channel: "C33", ts: "8300.2", thread_ts: "8300.1", user: "U9"))
+    end
+    assert_equal "pending_approval", action.reload.status, "another person's reply waits"
+
+    perform_enqueued_jobs do
+      signed_post(channel_message_event("wait, use the other card", channel: "C33", ts: "8300.3", thread_ts: "8300.1"))
+    end
+    assert_equal "denied", action.reload.status
+    refute File.exist?(charge_log), "a withdrawn approval never runs"
+    assert_includes @fake_slack.posts.map { |p| p["text"] }, "ok, not charging: wait, use the other card"
+    held = session.turns.order(:sequence).last
+    assert_equal [ { "type" => "slack", "user_id" => "U9", "team_id" => "T1", "channel_id" => "C33" }, [ "hold on, wrong card?" ] ],
+      [ held.principal, held.user_message["contents"] ], "U9's reply became its own turn"
+  ensure
+    ENV.delete("CHARGE_LOG")
   end
 
   test "a Slack file without a size is capped while downloading, and the message lands" do

@@ -32,5 +32,13 @@ module Xeno
     def requester
       turn.principal
     end
+
+    # The data of the action.result event for +call+; +action+ may be nil for a call that never
+    # got a row. A denial a new message caused says so.
+    def self.result_event_data(turn, call, action, status)
+      data = { turn_id: turn.id, call_id: call.id, tool: action&.tool_name || call.name, status: status }
+      data[:withdrawn] = true if status == "denied" && action&.output&.dig("withdrawn")
+      data
+    end
   end
 end

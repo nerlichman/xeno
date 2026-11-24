@@ -21,7 +21,7 @@ class DrainOnParkTest < ActiveSupport::TestCase
     end
   end
 
-  def park_with_fake
+  def park_with_fake(principal: nil)
     @fake = start_fake_llm do |body|
       if FakeLLM.tool_result_in_current_turn?(body)
         FakeLLM.text("resumed and done")
@@ -32,14 +32,14 @@ class DrainOnParkTest < ActiveSupport::TestCase
       end
     end
     definition = TestDefinition.new(tools: { "gated" => Gated })
-    session = Xeno::Session.open!(message: "Please do the gated thing", definition: definition)
+    session = Xeno::Session.open!(message: "Please do the gated thing", principal: principal, definition: definition)
     [ session, session.turns.order(:sequence).last, definition ]
   end
 
   test "messages queued mid-turn become a staged turn at park; transcript stays untouched until it runs" do
     session, turn1, definition = park_with_fake
 
-    assert_nil session.receive_message!("queued mid-turn")
+    assert_nil session.receive_message!("queued mid-turn", steer: false)
     assert_equal 1, session.pending_messages.count
 
     assert_equal :parked, Xeno::TurnRunner.new(turn1, definition: definition).run
@@ -70,12 +70,12 @@ class DrainOnParkTest < ActiveSupport::TestCase
       "every request during park/drain/resume is provider-legal"
   end
 
-  test "a message sent to an already-parked session stages a visible turn immediately" do
-    session, turn1, definition = park_with_fake
+  test "someone else's message to an already-parked session stages a visible turn immediately" do
+    session, turn1, definition = park_with_fake(principal: { "user" => "alice" })
     assert_equal :parked, Xeno::TurnRunner.new(turn1, definition: definition).run
     assert_equal 1, session.turns.count, "nothing was queued before the park"
 
-    assert_nil session.reload.receive_message!("hello, while parked")
+    assert_nil session.reload.receive_message!("hello, while parked", principal: { "user" => "bob" })
 
     assert_equal 0, session.pending_messages.count
     turn2 = session.turns.order(:sequence).last
@@ -87,8 +87,8 @@ class DrainOnParkTest < ActiveSupport::TestCase
 
   test "everything queued at park time folds into ONE staged turn" do
     session, turn1, definition = park_with_fake
-    session.receive_message!("two")
-    session.receive_message!("three")
+    session.receive_message!("two", steer: false)
+    session.receive_message!("three", steer: false)
 
     assert_equal :parked, Xeno::TurnRunner.new(turn1, definition: definition).run
 

@@ -89,9 +89,12 @@ Rules inherited from the RubyLLM v2 investigation (each empirically verified):
   are harmless because the claim CAS decides ownership. A turn parked longer than
   `turn_stale_after` whose input request was never delivered (a crash after the park
   committed) gets it delivered, once.
-- **Chaining** — queued messages drain into ONE staged next turn when the session
-  parks or the turn goes terminal (and immediately for messages sent to an
-  already-parked session). Drained turns DEFER their transcript: the user rows are
+- **Chaining** — queued messages drain into staged next turns, one per run of
+  messages from the same sender, when the session parks or the turn goes terminal
+  (and immediately for messages sent to an already-parked session). Messages that
+  joined a turn are not drained while it is active (see Steering); if it fails or is
+  cancelled before taking them, they drain like the rest. Drained turns DEFER their
+  transcript: the user rows are
   written when the runner claims the turn (append + fenced flag flip in one
   transaction — exactly-once), so a parked turn's unanswered tool calls are never
   separated from their results. A terminal turn enqueues the next pending turn
@@ -151,14 +154,33 @@ takes effect at the next STEP boundary, which can mean waiting out an in-flight 
 call. A parked turn cancels instantly (its dangling tool calls are settled with
 denial results first, so the session keeps chatting).
 
-**Steering** (`steer: true` on the messages endpoint, the dev UI's checkbox, or
-`Session#steer!`): stop the active turn and make THIS message the next one. A parked
-or pending turn settles (recorded answers injected, unapproved gates denied) and
-cancels immediately, and the steer message stages at once; a running turn cancels
-cooperatively with the steer message queued — the cancel path folds it into the next
-turn. If the cancel loses the race with a completing turn, steering degrades to a
-normal follow-up. A steered-away pending turn keeps its unsent messages in
-`turns.user_message` for audit.
+**Steering** is the default for every message (`Session#receive_message!`, the
+messages endpoint, the dev UI, Slack). Every arriving message takes the session row
+lock, as parking, resolving and reset do, and then goes one of these ways:
+
+- **No active turn**: it stages a new turn.
+- **A running or not-yet-started message turn, and the sender is its requester**: it
+  joins the turn. It waits as a queue row bound to the turn, and the runner appends
+  it at the next model boundary, once every call of the last step has its result —
+  an executing tool finishes first. Same turn, no cancel; joined messages share the
+  turn's `max_steps`. A message that joins while the final answer is being produced
+  gets one more model call in the same turn: the answer already produced is
+  delivered first. Completing a turn re-checks for joined messages under the session
+  row lock, so a message that joins at the last moment is never stranded.
+  `steer: false` (HTTP, `receive_message!`, the unchecked dev UI box) makes it wait
+  instead.
+- **A parked turn**: a message that answers the oldest open question answers it
+  (any text for a free-form question, a choice by number or label). Otherwise, from
+  the requester, it withdraws every unanswered approval and question — each ends
+  `denied` without running, and the model reads why — while answers already given
+  stand, and the same turn resumes with the message. `steer: false` makes no
+  difference here: the turn cannot end until its requester acts. A message that
+  joined while the turn ran withdraws the prompts the turn then asks for, instead of
+  parking on them.
+- **Anything else** — another sender, `steer: false`, a compaction turn — waits for
+  the turn to end and becomes a turn of its own, under its sender.
+
+`Session#steer!` is the same call with `steer: true`.
 
 ## Events
 
@@ -183,7 +205,9 @@ remote tools are ordinary tool calls — the action rows and events carry the qu
 `<connection>__<tool>` name (see [connections.md](connections.md)).
 `step.failed` fires when a tool raises (the error becomes the action result);
 `action.result` carries the call's `status`: `completed`, `failed`, `denied` or
-`interrupted`;
+`interrupted`, plus `withdrawn: true` on a denial a new message caused;
+`message.received` carries `joined: true` and the `turn_id` when the message joined
+the active turn, and `queued: true` when it waits for the turn to end;
 `session.completed` fires on `reset` (the only session-terminal transition);
 `session.failed` is reserved — nothing emits it yet. Live streaming deltas are not
 part of this release — `message.completed` is the durable completion signal.

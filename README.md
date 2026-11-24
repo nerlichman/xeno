@@ -77,7 +77,7 @@ Work nests session → turn → step. A turn is one ActiveJob; a step is one mod
 - A tool call is marked as started just before its body runs, and its result commits together with the transcript write. A killed process resumes from the last checkpoint: recorded calls replay without running, and a call that had started never runs again. The model reads that its outcome is unknown and checks before repeating it.
 - Turn claims use an atomic compare-and-swap with heartbeats, stale-claim takeover, fencing tokens, and a reaper for orphaned turns. Any ActiveJob backend works; with Solid Queue the whole story is database rows.
 - Parking ends the job. A parked session costs nothing for days; resolving its pending input enqueues the resume.
-- Messages that arrive mid-turn queue up and fold into the next turn.
+- A message from the person a turn runs for joins that turn at its next model call, so the agent reads it without starting over. Anyone else's message waits for the turn to end and becomes a turn of its own.
 
 `docs/runtime.md`, shipped inside the gem, documents the runtime invariants in full.
 
@@ -87,7 +87,7 @@ The engine mounts at `/agent`:
 
 ```text
 POST /agent/v1/sessions                    create a session          → { session_id, continuation_token }
-POST /agent/v1/sessions/:id/messages       follow-up message         (steer: true replaces the active turn)
+POST /agent/v1/sessions/:id/messages       follow-up message         (joins the active turn; steer: false waits)
 POST /agent/v1/sessions/:id/inputs         approve / deny / answer   (by action_id)
 POST /agent/v1/sessions/:id/cancel         stop the active turn
 POST /agent/v1/sessions/:id/compact        summarize old history
@@ -138,11 +138,11 @@ When the agent parks on an approval, a Block Kit card lands in the thread — th
 - **approve** or **deny** settles an approval
 - a number ("2") or a label ("tuesday") picks a choice
 - any text answers a free-form question
-- unrelated replies are held as the next message, never treated as an answer
+- any other reply from the person who asked withdraws the requests still open (the calls do not run) and the agent reads it in the same turn; anyone else's reply waits for the turn to end
 
-Anyone in a thread the agent owns may post, and each person's turns run as them. Only the person who asked can answer an approval: the one whose message started the turn that asked for the call. Anyone else's click gets a short note only they see and leaves the card in place, and their **approve** or **deny** reply is held like any other message. To let others answer, give the tool or connection an `approvers` policy ([docs/connections.md](docs/connections.md#who-may-answer)). Questions take an answer from anyone in the thread.
+Anyone in a thread the agent owns may post, and each person's turns run as them. Only the person who asked can answer an approval: the one whose message started the turn that asked for the call. Anyone else's click gets a short note only they see and leaves the card in place, and their **approve** or **deny** reply waits like any other message of theirs. To let others answer, give the tool or connection an `approvers` policy ([docs/connections.md](docs/connections.md#who-may-answer)). Questions take an answer from anyone in the thread.
 
-Replies post at turn completion by default; `stream_replies true` in the channel block opts into post-then-edit streaming.
+While the agent works, a reply from the person whose turn it is joins that turn at the next model call. Replies post at turn completion by default; `stream_replies true` in the channel block opts into post-then-edit streaming.
 
 Files shared in the thread become attachments the model can read — add the `files:read` scope to your Slack app. Size and type caps apply (see below); a file over the caps is skipped with a logged warning while the message still lands.
 

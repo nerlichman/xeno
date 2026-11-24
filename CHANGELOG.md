@@ -58,8 +58,8 @@ after the API has held still through early-adopter feedback.
   `config.max_attachments_per_message` (default 10), all checked before a byte
   is stored; a rejected request keeps none of its files. Slack downloads stop
   at the size cap even when Slack sends no size, the bot token is only sent to
-  Slack's hosts, and a thread reply that carries files is held as a message
-  rather than read as an answer. Standalone sets ActiveStorage up at boot
+  Slack's hosts, and a thread reply that carries files is never read as an
+  answer, only as a message. Standalone sets ActiveStorage up at boot
   (Disk service under storage/files); mounted apps run
   `bin/rails active_storage:install` once.
 - Slack approvals are Block Kit cards: the tool's label and preview with
@@ -89,6 +89,29 @@ after the API has held still through early-adopter feedback.
 
 ### Changed
 
+- Steering is the default and joins the running turn. A message from the
+  turn's requester reaches the model at the next model call in the same turn:
+  executing tools finish first, nothing is cancelled, and the joined messages
+  share the turn's step budget; one that arrives while the final answer is
+  produced gets one more model call. A message to a turn that has not started
+  is added to it. Anyone else's message waits for the turn to end and becomes
+  its own turn. `steer: false` on the messages endpoint (or
+  `receive_message!(..., steer: false)`, or the unchecked dev UI box) makes a
+  message wait instead; `steer: true` and `Session#steer!` keep working.
+  Before, a message queued by default and `steer: true` cancelled the turn.
+- A message from the requester to a parked turn withdraws its unanswered
+  approvals and questions: each ends denied without running, the model reads
+  why, answers already given stand, and the same turn resumes with the
+  message. A message that answers the oldest open question (free text, or a
+  choice by number or label) answers it instead, on every channel. Others'
+  messages still wait. Before, every unrelated message was held until the
+  approval was answered.
+- Event and response fields for the above: `message.received` carries
+  `joined: true` (with `turn_id`) for a message that joined the active turn
+  and keeps `queued: true` for one that waits; its old `steer` field is gone,
+  and steering no longer emits `turn.cancelled`. `action.result` carries
+  `withdrawn: true` on a withdrawn approval or question. The messages
+  endpoint answers `joined: true` instead of `steered`.
 - Tool calls are at-most-once. The runner marks an action `running`, fenced on
   the turn's claim, just before the tool body runs, so a call that had started
   when its process died never runs again on resume, approved or not. Its action

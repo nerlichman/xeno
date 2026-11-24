@@ -53,37 +53,24 @@ module Xeno
       remove_crash_artifacts
       stage_deferred_transcript!
 
-      previously_unanswered = nil
-      loop do
-        checkpoint_shutdown!
-
-        calls = unanswered_tool_calls
-        if calls.any?
-          detect_no_progress!(previously_unanswered, calls)
-          previously_unanswered = calls.map(&:id)
-          resolve_tool_calls(calls)
-        elsif @chat.complete?
-          break
-        else
-          previously_unanswered = nil
-          generate_step
+      begin
+        run_steps
+      rescue Xeno::Parked => parked
+        # Schedules have no human to wait for: a gated tool (or ask_question) in a schedule run
+        # deterministically fails the turn.
+        if session.channel == "schedule"
+          fail_schedule_park
+          return :failed
         end
-      end
 
-      complete_turn
+        outcome = park_turn(parked.actions)
+        retry if outcome == :withdrawn # a message joined meanwhile: its turn goes on
+        return outcome
+      end
       :completed
     rescue Xeno::Interrupted
       interrupt_turn
       :interrupted
-    rescue Xeno::Parked => parked
-      # Schedules have no human to wait for: a gated tool (or ask_question) in a schedule run
-      # deterministically fails the turn.
-      if session.channel == "schedule"
-        fail_schedule_park
-        :failed
-      else
-        park_turn(parked.actions)
-      end
     rescue RubyLLM::CancelledError
       cancel_turn
     rescue Xeno::BudgetExceeded => e
@@ -156,6 +143,47 @@ module Xeno
         turn.fenced_update!(token, transcript_deferred: false)
       end
       sync_llm_messages
+    end
+
+    # Steps until the turn completes. Messages that joined the turn go in at the model boundary,
+    # once every call of the last step has its result.
+    def run_steps
+      previously_unanswered = nil
+      loop do
+        checkpoint_shutdown!
+
+        calls = unanswered_tool_calls
+        if calls.any?
+          detect_no_progress!(previously_unanswered, calls)
+          previously_unanswered = calls.map(&:id)
+          resolve_tool_calls(calls)
+        elsif join_steering_messages!
+          next
+        elsif @chat.complete?
+          break if complete_turn
+        else
+          previously_unanswered = nil
+          generate_step
+        end
+      end
+    end
+
+    # Appends the messages that joined this turn, in one fenced commit with the removal of their
+    # queue rows, and returns whether there were any. An answer the model already gave is
+    # delivered first, since the turn goes on.
+    def join_steering_messages!
+      joined = session.pending_messages.where(turn_id: turn.id).order(:id).to_a
+      return false if joined.empty?
+
+      deliver_final_answer if @chat.complete?
+      @stream_delivered = false
+      ActiveRecord::Base.transaction do
+        turn.heartbeat!(token)
+        joined.each { |message| Attachments.append_user_message!(@chat, message.payload["content"]) }
+        PendingMessage.where(id: joined.map(&:id)).delete_all
+      end
+      sync_llm_messages
+      true
     end
 
     # A resolve iteration answers every call in its batch or raises (Parked, at minimum). Reading
@@ -350,9 +378,7 @@ module Xeno
       unless answered?(call)
         content = action.output&.fetch("content", nil) || JSON.generate({ denied: true })
         inject_result(call, content)
-        session.emit("action.result", {
-          turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "denied"
-        })
+        session.emit("action.result", Action.result_event_data(turn, call, action, "denied"))
       end
       true
     end
@@ -568,12 +594,23 @@ module Xeno
       session.emit("message.completed", { turn_id: turn.id, content: message.content })
     end
 
+    # Completing and joining a message both take the session row lock first, so a message that
+    # joins at the last moment is never stranded: the turn goes round once more instead (false).
     def complete_turn
-      turn.fenced_update!(token, status: "completed", heartbeat_at: Time.current)
-      session.emit("turn.completed", { turn_id: turn.id, sequence: turn.sequence })
+      completed = ActiveRecord::Base.transaction do
+        session.reload(lock: true)
+        next false if session.pending_messages.where(turn_id: turn.id).exists?
+
+        turn.fenced_update!(token, status: "completed", heartbeat_at: Time.current)
+        session.emit("turn.completed", { turn_id: turn.id, sequence: turn.sequence })
+        true
+      end
+      return false unless completed
+
       deliver_final_answer
       maybe_stage_compaction
       advance_session
+      true
     end
 
     # Channel delivery (Slack thread reply, etc.) — a failable nicety; the durable truth is already
@@ -598,20 +635,29 @@ module Xeno
     # Parking: the pending actions are recorded, the turn waits, and the job ends — no process
     # waits. Input resolution enqueues the resume; queued messages become a staged (deferred) next
     # turn immediately. The waits, session.waiting and the debt for the channel's input request
-    # commit together, under the session row lock that resolving and reset take first; the
-    # request is delivered after the commit. A session closed while this turn ran does not wait
-    # again: the turn cancels instead.
+    # commit together, under the session row lock that resolving, reset and arriving messages
+    # take first; the request is delivered after the commit. A session closed while this turn ran
+    # does not wait again: the turn cancels instead. A message that joined this turn while it ran
+    # withdraws the prompts instead, as it would on a parked turn, and the turn goes on
+    # (:withdrawn).
     def park_turn(actions = [])
       parked = ActiveRecord::Base.transaction do
         raise ActiveRecord::Rollback unless session.reload(lock: true).active?
+
+        if session.pending_messages.where(turn_id: turn.id).exists?
+          turn.heartbeat!(token)
+          session.withdraw_open_inputs!(turn)
+          next :withdrawn
+        end
 
         turn.fenced_update!(token, status: "waiting", heartbeat_at: Time.current)
         session.update!(status: "waiting")
         session.emit("session.waiting", { turn_id: turn.id })
         Channels.owe_input_request!(turn) if actions.any?
-        true
+        :parked
       end
       return cancel_turn(reason: "session closed") unless parked
+      return parked if parked == :withdrawn
 
       session.drain_pending_messages!(definition: definition)
       Channels.deliver_owed_input_request(turn, actions) if actions.any?

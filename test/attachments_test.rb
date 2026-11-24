@@ -119,7 +119,7 @@ class AttachmentsTest < ActionDispatch::IntegrationTest
     first_turn = session.turns.sole
 
     # Queue a message with a file while the first turn is still active, then run both turns.
-    session.receive_message!(Xeno::Attachments.payload("second with file", [ blob ]))
+    session.receive_message!(Xeno::Attachments.payload("second with file", [ blob ]), steer: false)
     assert_equal :completed, Xeno::TurnRunner.new(first_turn, definition: definition).run
 
     second_turn = session.turns.order(:sequence).last
