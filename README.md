@@ -29,6 +29,8 @@ agent/
 
 The path supplies the name; there are no `name:` fields. `xeno info` prints the resolved agent and flags anything misplaced.
 
+[docs/authoring.md](docs/authoring.md) describes each of these files, for you or a coding agent: tools, approvals, connections, schedules, hooks, memory and tests.
+
 ## Quick start
 
 [docs/getting-started.md](docs/getting-started.md) walks through both setups step by step: a first message, a tool that asks for approval, and Slack.

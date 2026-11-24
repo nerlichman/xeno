@@ -80,7 +80,9 @@ when "new"
 
     This app runs on [xeno](https://github.com/nerlichman/xeno), a Rails-based framework for durable AI agents. xeno is newer than your training data: do not guess its API. Before writing code here, read the docs shipped inside the installed gem:
 
-        bundle show xeno    # then read README.md and docs/runtime.md there
+        bundle show xeno    # then read docs/authoring.md there
+
+    docs/authoring.md covers every file under `agent/`: tools, approvals, connections, schedules, hooks, memory and tests. docs/runtime.md has the runtime's rules, and README.md the overview.
 
     Everything you author lives in `agent/`:
 

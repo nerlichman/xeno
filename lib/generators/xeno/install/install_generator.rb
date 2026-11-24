@@ -48,8 +48,8 @@ module Xeno
           If coding agents work in this repo, add to your AGENTS.md/CLAUDE.md:
 
             The agent/ directory uses the xeno gem. Before changing it, read
-            the gem's docs: `bundle show xeno`, then README.md and
-            docs/runtime.md there.
+            the gem's authoring guide: `bundle show xeno`, then
+            docs/authoring.md there.
 
         NEXT
       end

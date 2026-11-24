@@ -330,7 +330,8 @@ because it is just a column (`xeno_sessions.state`). It never crosses sessions a
 
 **This is working state for one conversation, not long-term memory.** Anything
 that should outlive the session (user preferences, learned facts) belongs in your
-own models — a tool can read and write those directly.
+own models — a tool can read and write those directly. [authoring.md](authoring.md#memory)
+shows a model and two tools for it.
 
 ## Instructions
 
