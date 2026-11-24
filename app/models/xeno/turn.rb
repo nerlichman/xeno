@@ -22,6 +22,10 @@ module Xeno
 
     scope :active, -> { where(status: %w[pending running waiting]) }
 
+    # Whether the turn has not ended yet, as the active scope selects: a message that joined it
+    # still waits for it.
+    def active? = pending? || running? || waiting?
+
     # Appends the next turn with a race-safely assigned sequence. The INSERT runs in its own
     # savepoint because stage_turn! calls this inside a transaction, and on Postgres a failed INSERT
     # would otherwise abort the whole transaction.

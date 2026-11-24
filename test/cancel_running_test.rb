@@ -100,6 +100,32 @@ class CancelRunningTest < ActiveSupport::TestCase
                  "both calls have a result, so the session can go on"
   end
 
+  test "a message that joined before the cancel is carried into a turn of its own" do
+    session = nil
+    fake = start_fake_llm do |body|
+      if FakeLLM.last_user_content(body) == "and the weather?"
+        FakeLLM.text("sunny")
+      else
+        Xeno::Session.find(session.id).receive_message!("and the weather?", definition: @definition)
+        CancelRunningTest.request_cancel(session)
+        FakeLLM.tool_call("lookup", {}, id: "call_cancel_joined")
+      end
+    end
+    session = open_session
+
+    assert_equal :cancelled, run_turn(session)
+    assert_equal 0, Lookup.runs
+    carried = session.turns.order(:sequence).last
+    assert_equal [ 2, "pending", [ "and the weather?" ] ],
+                 [ carried.sequence, carried.status, carried.user_message["contents"] ]
+    assert_empty session.pending_messages.reload
+
+    assert_equal :completed, Xeno::TurnRunner.new(carried, definition: @definition).run
+    assert_equal "sunny", agent_reply(session)
+    assert FakeLLM.well_formed_tool_calls?(fake.requests.last)
+    assert_empty session.pending_messages.reload
+  end
+
   # RubyLLM's own check inside the call reads the flag once a second has passed since its last
   # read, so a call that outlasts that is cut short: its response is dropped.
   test "a model call that outlasts RubyLLM's poll interval is cut and settles cancelled" do

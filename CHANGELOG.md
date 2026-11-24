@@ -142,11 +142,13 @@ after the API has held still through early-adopter feedback.
   turn's requester reaches the model at the next model call in the same turn:
   executing tools finish first, nothing is cancelled, and the joined messages
   share the turn's step budget; one that arrives while the final answer is
-  produced gets one more model call. A message to a turn that has not started
-  is added to it. Anyone else's message waits for the turn to end and becomes
-  its own turn. `steer: false` on the messages endpoint (or
-  `receive_message!(..., steer: false)`, or the unchecked dev UI box) makes a
-  message wait instead; `steer: true` and `Session#steer!` keep working.
+  produced gets one more model call. A joined message whose turn is cancelled
+  or fails before reading it becomes a turn of its own. A message to a turn
+  that has not started is added to it. Anyone else's message waits for the
+  turn to end and becomes its own turn. `steer: false` on the messages
+  endpoint (or `receive_message!(..., steer: false)`, or the unchecked dev UI
+  box) makes a message wait instead; `steer: true` and `Session#steer!` keep
+  working.
   Before, a message queued by default and `steer: true` cancelled the turn.
 - A message from the requester to a parked turn withdraws its unanswered
   approvals and questions: each ends denied without running, the model reads
