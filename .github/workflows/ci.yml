@@ -5,11 +5,13 @@ on:
   push:
     branches: [ main ]
 
+env:
+  RUBY_VERSION: 4.0.10
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     env:
-      RUBY_VERSION: 4.0.5
       RUBOCOP_CACHE_ROOT: tmp/rubocop
     steps:
       - name: Checkout code
@@ -50,7 +52,7 @@ jobs:
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: 4.0.5
+          ruby-version: ${{ env.RUBY_VERSION }}
           bundler-cache: true
 
       - name: Run tests
@@ -71,3 +73,34 @@ jobs:
           name: screenshots
           path: ${{ github.workspace }}/tmp/screenshots
           if-no-files-found: ignore
+
+  test-postgres:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: xeno_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 10s --health-timeout 5s --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+
+      - name: Run tests on PostgreSQL
+        env:
+          RAILS_ENV: test
+          RUBYOPT: -Eutf-8
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/xeno_test
+        run: bin/rails test
