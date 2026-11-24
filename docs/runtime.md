@@ -334,8 +334,10 @@ own models — a tool can read and write those directly.
 
 ## Instructions
 
-The system prompt refreshes at every turn stage (deploy semantics — the next turn
-picks up edits). Two composable sources under `agent/`:
+The system prompt is resolved again at every turn stage, so the first turn after a restart
+or a deploy uses the edited files. In development, an edit to a Ruby file under `agent/`
+also reloads the agent; an edit to `instructions.md` alone waits for a restart. Two
+composable sources under `agent/`:
 
 - `instructions.md` — the static always-on prompt.
 - `instructions.rb` — `Xeno.instructions do |context| … end`, resolved fresh at

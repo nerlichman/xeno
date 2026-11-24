@@ -31,6 +31,8 @@ The path supplies the name; there are no `name:` fields. `xeno info` prints the 
 
 ## Quick start
 
+[docs/getting-started.md](docs/getting-started.md) walks through both setups step by step: a first message, a tool that asks for approval, and Slack.
+
 Standalone, from nothing:
 
 ```bash
