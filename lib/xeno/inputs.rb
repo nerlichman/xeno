@@ -10,6 +10,9 @@ module Xeno
   # +approvers+ policy lets them. A turn without a principal (single-tenant mode) skips the check.
   # Questions take any answer.
   module Inputs # :nodoc:
+    APPROVE_WORDS = %w[approve approved yes y ok 👍].freeze
+    DENY_WORDS = %w[deny denied no n reject rejected 👎].freeze
+
     module_function
 
     def approve!(action, principal: nil, definition: Xeno.definition)
@@ -94,6 +97,17 @@ module Xeno
       end
 
       choices.find { |choice| choice.casecmp?(normalized) }
+    end
+
+    # The decision +text+ gives an approval: "approved" for an approve word, "denied" for a deny
+    # word, ignoring case. nil when it is neither.
+    def match_decision(text)
+      word = text.to_s.strip.downcase
+      if APPROVE_WORDS.include?(word)
+        "approved"
+      elsif DENY_WORDS.include?(word)
+        "denied"
+      end
     end
 
     def approvers_policy(tool_name, definition)

@@ -246,6 +246,29 @@ class SteeringTest < ActiveSupport::TestCase
     assert staged.transcript_deferred?
   end
 
+  test "an approve or deny word answers the oldest open approval for the requester; anyone else's waits" do
+    _fake, definition, session, turn = park_two
+    first, second = turn.actions.order(:id)
+
+    assert_nil session.receive_message!("approve", principal: BOB, definition: definition)
+    assert_equal %w[pending_approval pending_approval], [ first.reload.status, second.reload.status ]
+
+    assert_equal turn, session.receive_message!("Approve ", definition: definition)
+    assert_equal [ "approved", ALICE ], [ first.reload.status, first.resolved_by ]
+    assert_equal "waiting", turn.reload.status, "one word answers one approval"
+
+    session.receive_message!("no", definition: definition)
+    assert_equal [ "denied", ALICE ], [ second.reload.status, second.resolved_by ]
+    assert_equal({ "denied" => true, "reason" => "denied by user" }, JSON.parse(second.output["content"]))
+    assert_equal "pending", turn.reload.status
+
+    assert_equal :completed, run_turn(turn, definition)
+    assert_equal 1, Gated.runs
+    assert_equal "read 2 results and: do both", agent_reply(session), "an answer is not a message"
+    results = session.events.where(event_type: "action.result").order(:index).map(&:data)
+    assert_equal [ [ "completed", nil ], [ "denied", nil ] ], results.map { |d| d.values_at("status", "withdrawn") }
+  end
+
   test "a parked question takes the requester's free text as its answer; a choice question it doesn't match is withdrawn" do
     start_fake_llm do |body|
       if FakeLLM.last_user_content(body) == "neither, thanks"
@@ -366,6 +389,44 @@ class SteeringHttpTest < ActionDispatch::IntegrationTest
     assert_equal "denied", turn.actions.sole.status
     refute File.exist?(charge_log), "a withdrawn approval never runs"
     assert_equal "new thing done", session.chat.messages_association.order(:id).last.content
+  ensure
+    ENV.delete("CHARGE_LOG")
+  end
+
+  test "a message that says approve answers a parked approval, and one that says deny denies it" do
+    charge_log = File.join(Dir.mktmpdir, "charges.txt")
+    ENV["CHARGE_LOG"] = charge_log
+    start_fake_llm do |body|
+      if FakeLLM.tool_result_in_current_turn?(body)
+        FakeLLM.text("done: #{body['messages'].select { |m| m['role'] == 'tool' }.last['content']}")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: 4200 }, id: "call_http_word_#{SecureRandom.hex(4)}")
+      end
+    end
+
+    post "/agent/v1/sessions", params: { message: "charge me" }, as: :json, headers: AUTH
+    body = JSON.parse(response.body)
+    session = Xeno::Session.find(body["session_id"])
+    perform_enqueued_jobs
+    first = session.turns.sole
+
+    reply = perform_enqueued_jobs { say(session.id, body["continuation_token"], "approve") }
+    assert_equal [ first.id, true ], reply.values_at("turn_id", "joined")
+    action = first.actions.order(:id).first
+    assert_equal [ "completed", { "user" => "api-client" } ], [ action.status, action.resolved_by ]
+    assert_equal [ "charged 4200" ], File.readlines(charge_log, chomp: true)
+    assert session.events.where(event_type: "message.received").none? { |event| event.data["content"] == "approve" },
+      "an answer is not a message"
+
+    perform_enqueued_jobs { say(session.id, body["continuation_token"], "charge me again") }
+    second = session.turns.order(:sequence).last
+    assert_equal "waiting", second.reload.status
+    perform_enqueued_jobs { say(session.id, body["continuation_token"], "Deny") }
+    denied = second.actions.sole
+    assert_equal [ "denied", { "user" => "api-client" } ], [ denied.status, denied.resolved_by ]
+    refute denied.output["withdrawn"], "a denial, not a withdrawal"
+    assert_equal "completed", second.reload.status
+    assert_equal 1, File.readlines(charge_log).size, "the denied charge never ran"
   ensure
     ENV.delete("CHARGE_LOG")
   end

@@ -15,9 +15,6 @@ module Xeno
       SIGNATURE_VERSION = "v0".freeze
       TIMESTAMP_TOLERANCE = 300 # seconds; replayed webhooks are rejected
 
-      APPROVE_WORDS = %w[approve approved yes y ok 👍].freeze
-      DENY_WORDS = %w[deny denied no n reject rejected 👎].freeze
-
       APPROVE_ACTION_ID = "xeno_approve".freeze
       DENY_ACTION_ID = "xeno_deny".freeze
       ANSWER_ACTION_ID = "xeno_answer".freeze
@@ -297,8 +294,8 @@ module Xeno
       private
 
       # One button click from a block_actions payload (already signature-verified). The click
-      # resolves the action exactly once — the claim makes buttons and the text protocol mutually
-      # exclusive — and the card is updated in place through the payload's response_url.
+      # resolves the action exactly once, whichever door answers first, and the card is updated in
+      # place through the payload's response_url.
       def handle_interaction(payload)
         click = Array(payload["actions"]).first
         return unless click
@@ -348,7 +345,8 @@ module Xeno
       end
 
       # Exactly-once resolution: the dedup claim and the resolution commit together, so a double
-      # click, a race with the text protocol, or a crash between the two never double-resolves.
+      # click or a crash between the two never double-resolves, and Xeno::Inputs refuses an input
+      # a thread reply or another door answered first.
       # Returns :resolved, :refused (not the requester; nothing claimed), :closed (the session
       # ended), or :handled when someone else already won.
       def resolve_input(action, decision, principal, answer: nil)
@@ -369,7 +367,7 @@ module Xeno
       rescue Xeno::SessionClosed
         :closed
       rescue Xeno::Error
-        :handled # the action was resolved through another door (dev UI, HTTP) first
+        :handled # the action was resolved through another door (a reply, the dev UI, HTTP) first
       end
 
       # Posts to the interaction's response_url: by default the reply replaces the card; with
@@ -510,37 +508,11 @@ module Xeno
         uri.scheme == "https" && (host == "slack.com" || host.end_with?(".slack.com"))
       end
 
-      # A reply into a waiting thread first tries to answer the oldest pending input; anything
-      # else is an ordinary message (see Xeno::Session#receive_message!), so the requester's
-      # reply withdraws what is pending and everyone else's waits for the turn to end.
-      # - approvals: approve/deny words resolve when the sender may answer (see Xeno::Inputs).
-      # - questions with choices: match by 1-based index or label.
-      # - free-form questions: any text is the answer.
-      # - a reply carrying files never answers.
+      # A reply is an ordinary message (see Xeno::Session#receive_message!): one that answers the
+      # oldest pending input answers it, the requester's other replies withdraw what is pending,
+      # and everyone else's wait for the turn to end.
       def continue_session(session, content, principal)
-        text = Attachments.text_of(content)
-        pending = Action.joins(:turn)
-                        .where(xeno_turns: { session_id: session.id }, status: "pending_approval")
-                        .order(:id)
-                        .first
-
-        if pending && session.status == "waiting" && Attachments.blob_ids_of(content).empty?
-          if pending.kind == "question"
-            answer = Inputs.match_answer(pending, text)
-            return resolve_input(pending, "answered", principal, answer: answer) if answer
-          elsif (decision = text_decision(text))
-            return unless resolve_input(pending, decision, principal) == :refused
-          end
-        end
         session.receive_message!(content, principal: principal)
-      end
-
-      def text_decision(text)
-        if APPROVE_WORDS.include?(text.downcase)
-          "approved"
-        elsif DENY_WORDS.include?(text.downcase)
-          "denied"
-        end
       end
 
       def strip_mention(text)

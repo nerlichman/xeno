@@ -87,10 +87,10 @@ one shape and the model can send another.
 ### Who may answer
 
 Only the requester may approve or deny a call: the principal whose message started the turn
-that asked for it. That holds on every door — Slack buttons and replies,
-`POST /v1/sessions/:id/inputs`, and the dev UI. In a shared Slack thread each person's
-turns run as them, so a call one teammate's message led to is theirs to answer, and another
-teammate's click is refused until you widen the rule. A turn without a principal
+that asked for it. That holds on every door — Slack buttons, `POST /v1/sessions/:id/inputs`,
+the dev UI, and a message on any channel that says approve or deny. In a shared Slack thread
+each person's turns run as them, so a call one teammate's message led to is theirs to answer,
+and another teammate's click is refused until you widen the rule. A turn without a principal
 (single-tenant mode) takes an answer from anyone.
 
 An `approvers` lambda lets more people answer. It receives the ApprovalContext with the

@@ -68,8 +68,8 @@ after the API has held still through early-adopter feedback.
   stay text-only. Interactivity posts arrive on the same endpoint as
   events (point both Request URLs at `/agent/v1/channels/slack/events`),
   signature-verified the same way. A click resolves as the clicking user and
-  replaces the card; a dedup claim keeps buttons and the text protocol from
-  double-resolving. The text protocol is unchanged and stays the fallback.
+  replaces the card; buttons and the text protocol never double-resolve. The
+  text protocol is unchanged and stays the fallback.
 - Tools can describe their calls for approval cards: `self.label(arguments)`
   (one line) and `self.preview(arguments)` (a short block of text). The dev UI
   and Slack render both as written — clamped, escaped, never formatted (Slack
@@ -102,10 +102,12 @@ after the API has held still through early-adopter feedback.
 - A message from the requester to a parked turn withdraws its unanswered
   approvals and questions: each ends denied without running, the model reads
   why, answers already given stand, and the same turn resumes with the
-  message. A message that answers the oldest open question (free text, or a
-  choice by number or label) answers it instead, on every channel. Others'
-  messages still wait. Before, every unrelated message was held until the
-  approval was answered.
+  message. A message that answers the oldest open input answers it instead,
+  on every channel: free text, or a choice by number or label, for a question;
+  an approve or deny word (approve, yes, ok, deny, no and the rest of the Slack
+  list) for an approval, when the sender may answer it. Others' messages still
+  wait. Before, every unrelated message was held until the approval was
+  answered, and approve and deny words only answered on Slack.
 - Event and response fields for the above: `message.received` carries
   `joined: true` (with `turn_id`) for a message that joined the active turn
   and keeps `queued: true` for one that waits; its old `steer` field is gone,

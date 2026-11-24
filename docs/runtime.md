@@ -169,14 +169,15 @@ lock, as parking, resolving and reset do, and then goes one of these ways:
   row lock, so a message that joins at the last moment is never stranded.
   `steer: false` (HTTP, `receive_message!`, the unchecked dev UI box) makes it wait
   instead.
-- **A parked turn**: a message that answers the oldest open question answers it
-  (any text for a free-form question, a choice by number or label). Otherwise, from
-  the requester, it withdraws every unanswered approval and question — each ends
-  `denied` without running, and the model reads why — while answers already given
-  stand, and the same turn resumes with the message. `steer: false` makes no
-  difference here: the turn cannot end until its requester acts. A message that
-  joined while the turn ran withdraws the prompts the turn then asks for, instead of
-  parking on them.
+- **A parked turn**: a message that answers the oldest open input answers it: an
+  approve or deny word for an approval, from someone who may answer it (see
+  Authorization), any text for a free-form question, a choice by number or label.
+  Otherwise, from the requester, it withdraws every unanswered approval and question
+  — each ends `denied` without running, and the model reads why — while answers
+  already given stand, and the same turn resumes with the message. `steer: false`
+  makes no difference here: the turn cannot end until its requester acts. A message
+  that joined while the turn ran withdraws the prompts the turn then asks for,
+  instead of parking on them.
 - **Anything else** — another sender, `steer: false`, a compaction turn — waits for
   the turn to end and becomes a turn of its own, under its sender.
 

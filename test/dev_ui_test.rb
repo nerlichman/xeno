@@ -73,6 +73,30 @@ class DevUiTest < ActionDispatch::IntegrationTest
     assert_match(/open/, response.body)
   end
 
+  test "a reply that says approve answers the approval, and a reply that answers nothing withdraws it" do
+    start_fake_llm do |body|
+      if FakeLLM.tool_result_in_current_turn?(body) || FakeLLM.last_user_content(body) == "never mind"
+        FakeLLM.text("after: #{FakeLLM.last_user_content(body)}")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: 100 }, id: "call_devui_word_#{SecureRandom.hex(4)}")
+      end
+    end
+    perform_enqueued_jobs { post "/agent/dev/sessions", params: { message: "charge me please" } }
+    session = Xeno::Session.order(:id).last
+
+    perform_enqueued_jobs { post "/agent/dev/sessions/#{session.id}/messages", params: { message: "ok" } }
+    approved = session.turns.sole.actions.order(:id).first
+    assert_equal [ "completed", { "user" => "dev-ui" } ], [ approved.status, approved.resolved_by ]
+    assert_equal "after: charge me please", session.chat.messages_association.order(:id).last.content
+
+    perform_enqueued_jobs { post "/agent/dev/sessions/#{session.id}/messages", params: { message: "charge again" } }
+    perform_enqueued_jobs { post "/agent/dev/sessions/#{session.id}/messages", params: { message: "never mind" } }
+    withdrawn = session.turns.order(:sequence).last.actions.sole
+    assert_equal "denied", withdrawn.status
+    assert withdrawn.output["withdrawn"]
+    assert_equal "after: never mind", session.chat.messages_association.order(:id).last.content
+  end
+
   test "the dev UI cannot answer an approval someone else asked for" do
     start_fake_llm do |body|
       if FakeLLM.tool_result?(body)

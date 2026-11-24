@@ -88,10 +88,12 @@ module Xeno
     # - none: it starts a turn, staged and enqueued at once.
     # - running or not yet started, and +principal+ is the turn's requester: it joins the turn,
     #   reaching the model at the next model call. <tt>steer: false</tt> makes it wait instead.
-    # - parked: a message that answers the oldest open question answers it. Otherwise one from the
-    #   requester withdraws every unanswered approval and question (the calls end denied, without
-    #   running) and joins the turn, which resumes; the turn cannot end until its requester acts,
-    #   so +steer+ makes no difference here.
+    # - parked: a message that answers the oldest open input answers it: an approve or deny word
+    #   for an approval (from someone who may answer it, see Xeno::Inputs), any text for a
+    #   free-form question, a choice by number or label. Otherwise one from the requester
+    #   withdraws every unanswered approval and question (the calls end denied, without running)
+    #   and joins the turn, which resumes; the turn cannot end until its requester acts, so
+    #   +steer+ makes no difference here.
     # - otherwise it waits for the turn to end and becomes a turn of its own, under its sender. On
     #   a parked session it is staged at once, as a visible turn.
     #
@@ -104,7 +106,7 @@ module Xeno
 
         if active.nil?
           staged = stage_turn!(content, principal: principal, definition: definition)
-        elsif active.waiting? && answer_open_question!(active, content, principal)
+        elsif active.waiting? && answer_open_input!(active, content, principal, definition)
           active
         elsif active.waiting? && active.requested_by?(principal)
           withdraw_open_inputs!(active)
@@ -265,20 +267,28 @@ module Xeno
     end
     private :cancel_open_turns!
 
-    # Answers the oldest open input of a parked turn with this message when it is a question the
-    # message answers (any text for a free-form one, a matching choice otherwise), and returns
-    # whether it did. A message carrying files answers nothing.
-    def answer_open_question!(turn, content, principal)
+    # Answers the oldest open input of a parked turn with this message when the message answers
+    # it: an approve or deny word for an approval, any text for a free-form question, a matching
+    # choice otherwise. Returns the answered action, or nil. A message carrying files answers
+    # nothing, and an approval word from someone who may not answer is an ordinary message.
+    def answer_open_input!(turn, content, principal, definition)
       oldest = turn.actions.where(status: "pending_approval").order(:id).first
-      return false unless oldest&.kind_question? && Attachments.blob_ids_of(content).empty?
+      return unless oldest && Attachments.blob_ids_of(content).empty?
 
-      answer = Inputs.match_answer(oldest, Attachments.text_of(content))
-      return false unless answer
-
-      Inputs.answer!(oldest, answer, principal: principal)
-      true
+      text = Attachments.text_of(content)
+      if oldest.kind_question?
+        answer = Inputs.match_answer(oldest, text)
+        Inputs.answer!(oldest, answer, principal: principal) if answer
+      else
+        case Inputs.match_decision(text)
+        when "approved" then Inputs.approve!(oldest, principal: principal, definition: definition)
+        when "denied" then Inputs.deny!(oldest, principal: principal, definition: definition)
+        end
+      end
+    rescue Xeno::ResponderRefused
+      nil
     end
-    private :answer_open_question!
+    private :answer_open_input!
 
     # The message waits as a queue row bound to +turn+, which takes it at its next model call;
     # a parked turn resumes for it.
