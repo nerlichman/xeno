@@ -10,7 +10,10 @@ how the durability machinery actually works. The README sells it; this explains 
   the event stream, and at most one `continuation_token` (channel-owned resume handle,
   unique among ACTIVE sessions). A session stays active indefinitely — turns finishing
   never retire it; **`reset` is the only terminal transition**, and it nulls
-  the token (audit copy in `metadata`) so the same handle can start fresh. The
+  the token (audit copy in `metadata`) so the same handle can start fresh. It also
+  disarms what was waiting: unanswered calls settle as denied and waiting or queued
+  turns cancel, and a later approval or answer raises `Xeno::SessionClosed`
+  (HTTP 410). A running turn stops at its next step boundary. The
   `failed` status and `session.failed` event are reserved (never produced today).
 - **Turn** (`xeno_turns`) — one user message (or several, when queued messages fold)
   and all work until the agent responds. One ActiveJob. Statuses:

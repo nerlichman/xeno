@@ -210,6 +210,44 @@ class HttpChannelTest < ActionDispatch::IntegrationTest
     assert session.chat.reload.cancelled?, "cooperative cancel is the persisted chats.cancelled bit"
   end
 
+  test "reset disarms a parked approval: a late approve is refused and nothing runs" do
+    charge_log = File.join(Dir.mktmpdir, "charges.txt")
+    ENV["CHARGE_LOG"] = charge_log
+    start_fake_llm do |body|
+      if FakeLLM.tool_result?(body)
+        FakeLLM.text("charged!")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: 4200 }, id: "call_reset_park")
+      end
+    end
+    perform_enqueued_jobs do
+      post "/agent/v1/sessions", params: { message: "charge me" }, as: :json, headers: AUTH
+    end
+    session = Xeno::Session.find(json["session_id"])
+    turn = session.turns.sole
+    action = turn.actions.sole
+    queued = session.stage_turn!("and then this", defer_transcript: true)
+
+    post "/agent/v1/sessions/#{session.id}/reset", headers: AUTH
+    assert_response :success
+    assert_equal "denied", action.reload.status, "reset settles the parked call the way cancel does"
+    assert_equal %w[cancelled cancelled], [ turn.reload.status, queued.reload.status ]
+    assert_equal %w[action.result turn.cancelled turn.cancelled session.completed],
+                 session.events.order(:index).last(4).map(&:event_type)
+
+    perform_enqueued_jobs do
+      post "/agent/v1/sessions/#{session.id}/inputs",
+        params: { action_id: action.id, decision: "approve" }, as: :json, headers: AUTH
+    end
+    assert_response :gone
+    assert_equal "this session was closed", json["error"]
+    assert_equal "denied", action.reload.status
+    refute File.exist?(charge_log), "the abandoned charge never runs"
+    assert_raises(Xeno::SessionClosed) { Xeno::Inputs.approve!(action, principal: { "user" => "api-client" }) }
+  ensure
+    ENV.delete("CHARGE_LOG")
+  end
+
   test "reset releases the token for reuse and audits it" do
     start_fake_llm
     perform_enqueued_jobs do

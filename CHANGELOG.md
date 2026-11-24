@@ -114,6 +114,11 @@ after the API has held still through early-adopter feedback.
 
 ### Fixed
 
+- Resetting a session no longer leaves its parked approvals answerable. `reset`
+  settles the unanswered calls as denied, the way cancel does, and cancels the
+  waiting and queued turns; a later approval or answer is refused with
+  `Xeno::SessionClosed` (HTTP 410), and a click on the old Slack card replaces
+  it with "This session was closed." Before, a late approval still ran the tool.
 - The mounted quick start works again. `bundle add xeno` on 0.0.2 resolves the
   released RubyLLM 2.2, and the first session failed with
   `unknown attribute 'unlisted_at'`.

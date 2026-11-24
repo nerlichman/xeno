@@ -225,6 +225,22 @@ module Xeno
       end
     end
 
+    # Only the earliest active turn can hold unanswered calls (turns run in order), so it is the
+    # one to settle, and only when no runner owns it.
+    def cancel_open_turns!
+      open = turns.active.order(:sequence).to_a
+      return if open.empty?
+
+      settle_unanswered_tool_calls!(open.first, reason: "session closed") unless open.first.running?
+      open.reject(&:running?).each do |turn|
+        # Conditional, so a turn a worker claimed meanwhile stays its runner's.
+        cancelled = Turn.where(id: turn.id, status: %w[pending waiting])
+                        .update_all(status: "cancelled", updated_at: Time.current)
+        emit("turn.cancelled", { turn_id: turn.id }) if cancelled == 1
+      end
+    end
+    private :cancel_open_turns!
+
     # The session-scoped KV store (see Xeno::SessionState).
     def state
       @state_handle ||= SessionState.new(self)
@@ -235,7 +251,9 @@ module Xeno
     end
 
     # Terminal states release the continuation token (a finished session must not squat a channel
-    # thread's token); a copy stays in metadata for audit.
+    # thread's token); a copy stays in metadata for audit. Nothing stays answerable or runnable:
+    # a parked turn's unanswered calls settle as denied, the way cancel settles them, and waiting
+    # and queued turns cancel. A running turn is its runner's to stop.
     def finish!(new_status)
       raise ArgumentError, "not a terminal status: #{new_status}" unless %w[completed failed].include?(new_status)
 
@@ -243,6 +261,7 @@ module Xeno
         audit = (metadata || {}).merge("released_continuation_token" => continuation_token)
         # State is working memory for the conversation; reset clears it.
         update!(status: new_status, continuation_token: nil, metadata: audit, state: {})
+        cancel_open_turns!
         emit("session.#{new_status}")
       end
     end

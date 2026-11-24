@@ -237,7 +237,7 @@ xeno runs tools inside your app on purpose:
 - SQLite and PostgreSQL are the tested databases; the suite runs on both. MySQL is untested and has known caveats.
 - Execution is at-least-once: a step interrupted mid-flight re-runs on retry, so tool side effects need idempotency or approval gates. Consumers dedupe events by `(session, index)`.
 - Cancellation is cooperative and lands at the next step boundary; an in-flight model call finishes first. A parked turn cancels instantly.
-- Sessions retire explicitly: `reset` is the only terminal transition.
+- Sessions retire explicitly: `reset` is the only terminal transition. It denies any approval still waiting, so a late click runs nothing.
 - One agent per app.
 
 ## Development

@@ -10,6 +10,10 @@ module Xeno
       render plain: error.message, status: :forbidden
     end
 
+    rescue_from Xeno::SessionClosed do |error|
+      render plain: error.message, status: :gone
+    end
+
     def index
       @sessions = Session.order(id: :desc).limit(50)
     end

@@ -98,19 +98,22 @@ module Xeno
       record&.update!(approval: decision)
     end
 
-    # Guards the state and the responder, applies the resolution, and resumes when the turn has
-    # nothing left to wait for. Resolution, status flip, and resume enqueue commit in one
+    # Guards the session, the state and the responder, applies the resolution, and resumes when
+    # the turn has nothing left to wait for. The guards read the locked row, so a reset or another
+    # door that got there first is seen. Resolution, status flip, and resume enqueue commit in one
     # transaction, so on a DB-backed queue a crash cannot separate "approved" from "job exists".
     # Backends that defer or lose the enqueue fall back to the reaper.
     def resolve(action, principal, definition)
-      unless action.status == "pending_approval"
-        raise Xeno::Error, "action #{action.id} is not awaiting input (status: #{action.status})"
-      end
-      if action.kind == "tool" && !permitted?(action, principal, definition: definition)
-        raise Xeno::ResponderRefused
-      end
-
       ActiveRecord::Base.transaction do
+        action.lock!
+        raise Xeno::SessionClosed unless Session.find(action.turn.session_id).active?
+        unless action.status == "pending_approval"
+          raise Xeno::Error, "action #{action.id} is not awaiting input (status: #{action.status})"
+        end
+        if action.kind == "tool" && !permitted?(action, principal, definition: definition)
+          raise Xeno::ResponderRefused
+        end
+
         yield
         resume_turn(action.turn)
       end

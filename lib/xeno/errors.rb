@@ -26,6 +26,14 @@ module Xeno
     end
   end
 
+  # Raised when an input arrives for a session that has ended (reset): nothing it asked for can
+  # be answered any more.
+  class SessionClosed < Error
+    def initialize(message = "this session was closed")
+      super
+    end
+  end
+
   # The per-turn runaway guard tripped.
   class MaxStepsExceeded < Error; end
 

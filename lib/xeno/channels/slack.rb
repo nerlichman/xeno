@@ -322,9 +322,12 @@ module Xeno
           "team_id" => payload.dig("user", "team_id")
         }
         outcome = resolve_input(action, decision, principal, answer: answer)
-        if outcome == :refused
+        case outcome
+        when :refused
           respond_to_interaction(payload["response_url"], "Only the person who asked can answer this.",
                                  replace_original: false)
+        when :closed
+          respond_to_interaction(payload["response_url"], "This session was closed.")
         else
           respond_to_interaction(payload["response_url"],
                                  interaction_outcome(action, decision, answer, principal, outcome == :resolved))
@@ -344,8 +347,8 @@ module Xeno
 
       # Exactly-once resolution: the dedup claim and the resolution commit together, so a double
       # click, a race with the text protocol, or a crash between the two never double-resolves.
-      # Returns :resolved, :refused (not the requester; nothing claimed), or :handled when someone
-      # else already won.
+      # Returns :resolved, :refused (not the requester; nothing claimed), :closed (the session
+      # ended), or :handled when someone else already won.
       def resolve_input(action, decision, principal, answer: nil)
         outcome = :handled
         Dedup.transaction do
@@ -361,6 +364,8 @@ module Xeno
         outcome
       rescue Xeno::ResponderRefused
         :refused
+      rescue Xeno::SessionClosed
+        :closed
       rescue Xeno::Error
         :handled # the action was resolved through another door (dev UI, HTTP) first
       end

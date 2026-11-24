@@ -613,6 +613,24 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     Xeno::Tools::ChargeCard.remove_instance_variable(:@approvers)
   end
 
+  test "a click on a card after a reset answers that the session was closed and runs nothing" do
+    charge_log = File.join(Dir.mktmpdir, "charges.txt")
+    ENV["CHARGE_LOG"] = charge_log
+    session, action = park_on_charge(channel: "C29", ts: "7900.1")
+    session.finish!("completed")
+
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve"))
+    end
+    response = @fake_slack.interaction_responses.sole
+    assert_equal "This session was closed.", response["text"]
+    assert response["replace_original"], "the dead card loses its buttons"
+    assert_equal "denied", action.reload.status
+    refute File.exist?(charge_log)
+  ensure
+    ENV.delete("CHARGE_LOG")
+  end
+
   test "a Deny click denies without executing" do
     session, action = park_on_charge(channel: "C22", ts: "7200.1")
 
