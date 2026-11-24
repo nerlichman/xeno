@@ -51,26 +51,33 @@ module Xeno
     end
 
     # A park owes the session's channel one input-request delivery. The debt is a dedup row,
-    # written in the park's own transaction and marked once delivery has run, so a crash in
+    # written in the park's own transaction and deleted once delivery has run, so a crash in
     # between leaves a debt the reaper pays (#redeliver_input_request). Sessions on channels
     # that deliver nothing owe nothing.
     def owe_input_request!(turn)
       return unless for_session(turn.session)
 
-      Dedup.claim(INPUT_REQUEST_SCOPE, input_request_key(turn), metadata: { "delivered" => false })
+      Dedup.claim(INPUT_REQUEST_SCOPE, input_request_key(turn))
     end
 
     # Delivers the parked turn's request and settles the debt. A failed post logs and still
     # settles, as all delivery does; only a crash leaves the debt open.
     def deliver_owed_input_request(turn, actions)
       deliver_input_request(turn.session, actions) if actions.any?
-      Dedup.existing(INPUT_REQUEST_SCOPE, input_request_key(turn))&.update!(metadata: { "delivered" => true })
+      Dedup.where(scope: INPUT_REQUEST_SCOPE, key: input_request_key(turn)).delete_all
+    end
+
+    # Waiting turns whose current park still owes its input request, found in one query.
+    def owing_turns
+      turns = Turn.arel_table
+      key = turns[:id].concat(Arel::Nodes.build_quoted(":")).concat(turns[:resumes])
+      debt = Dedup.where(scope: INPUT_REQUEST_SCOPE).where(Dedup.arel_table[:key].eq(key))
+      Turn.where(status: "waiting").where(debt.arel.exists)
     end
 
     # Pays an open debt for a turn still parked on it; true when there was one.
     def redeliver_input_request(turn)
-      debt = Dedup.existing(INPUT_REQUEST_SCOPE, input_request_key(turn))
-      return false unless debt && debt.metadata&.dig("delivered") == false
+      return false unless Dedup.existing(INPUT_REQUEST_SCOPE, input_request_key(turn))
 
       deliver_owed_input_request(turn, turn.actions.where(status: "pending_approval").order(:id).to_a)
       true

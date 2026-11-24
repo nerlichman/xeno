@@ -17,8 +17,8 @@ module Xeno
     # 3. waiting turns with nothing left to wait for — every action
     #    resolved but the resume enqueue never happened.
     # Genuinely parked turns are never re-enqueued. A parked turn whose channel never got its
-    # input request (a crash after the park committed) gets it delivered; returned are the
-    # re-enqueued turns only.
+    # input request (a crash after the park committed) gets it delivered, and only such turns are
+    # read for it; returned are the re-enqueued turns only.
     def sweep!(stale_before: Xeno.config.turn_stale_after.ago)
       rescued = []
 
@@ -46,9 +46,9 @@ module Xeno
 
       # Parks stamp heartbeat_at, so it dates the park; a fresh park's own delivery may still be
       # in flight.
-      Turn.where(status: "waiting")
-          .where(heartbeat_at: ...stale_before)
-          .find_each { |turn| Channels.redeliver_input_request(turn) }
+      Channels.owing_turns
+              .where(heartbeat_at: ...stale_before)
+              .find_each { |turn| Channels.redeliver_input_request(turn) }
 
       rescued
     end

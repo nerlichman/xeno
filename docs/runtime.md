@@ -127,10 +127,12 @@ to `pending_approval`, emits `input.requested`, sets turn + session to `waiting`
 the job returns. Nothing waits. The two waits, `session.waiting`, and a debt for the
 channel's input request commit in ONE transaction, under the session row lock (taken
 first, as resolving an input and reset take it); queued messages drain and the card is
-posted after the commit, and the debt is marked paid. A crash before the commit leaves
+posted after the commit, and the debt is deleted. A crash before the commit leaves
 the turn `running` for the stale-claim takeover, which replays and parks again; a crash
-after it leaves the debt, which the reaper pays. A session reset while the turn ran is
-not reopened: the turn settles and cancels instead.
+after it leaves the debt, which the reaper pays. The reaper finds unpaid debts in one
+query, so a park whose card was delivered costs its sweep nothing, however long it
+waits. A session reset while the turn ran is not reopened: the turn settles and cancels
+instead.
 
 `Xeno::Inputs.approve!/deny!/answer!` stamp
 `resolved_at/resolved_by` and enqueue the resume — only once no blocker remains

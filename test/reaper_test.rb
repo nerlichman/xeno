@@ -102,6 +102,58 @@ class ReaperTest < ActiveSupport::TestCase
     assert_equal "running", fresh_running.reload.status
   end
 
+  # A channel that records the input requests it is asked to deliver.
+  class CardRecorder
+    attr_reader :cards
+
+    def initialize
+      @cards = []
+    end
+
+    def deliver_completion(_session, _content); end
+
+    def deliver_input_request(session, actions)
+      @cards << [ session.id, actions.map(&:id) ]
+    end
+  end
+
+  test "the card sweep visits only parks whose card is still owed" do
+    recorder = CardRecorder.new
+    Xeno::Channels.register(:recorder, recorder)
+    start_fake_llm do |body|
+      FakeLLM.tool_result?(body) ? FakeLLM.text("done") : FakeLLM.tool_call("gated", {}, id: "call_card_#{SecureRandom.hex(3)}")
+    end
+    definition = TestDefinition.new(tools: { "gated" => Gated })
+    delivered, owed = Array.new(2) do
+      session = Xeno::Session.open!(message: "go", channel: "recorder", definition: definition)
+      turn = session.turns.sole
+      assert_equal :parked, Xeno::TurnRunner.new(turn, definition: definition).run
+      turn.reload
+    end
+    assert_equal 2, recorder.cards.size, "each park delivered its card"
+    Xeno::Channels.owe_input_request!(owed) # the card the crash lost
+    Xeno::Turn.where(id: [ delivered.id, owed.id ]).update_all(heartbeat_at: 1.hour.ago, updated_at: 1.hour.ago)
+
+    visited = []
+    Xeno::Channels.singleton_class.alias_method(:original_redeliver_input_request, :redeliver_input_request)
+    Xeno::Channels.define_singleton_method(:redeliver_input_request) do |turn|
+      visited << turn.id
+      original_redeliver_input_request(turn)
+    end
+    begin
+      Xeno::Reaper.sweep!
+      Xeno::Reaper.sweep!
+    ensure
+      Xeno::Channels.singleton_class.alias_method(:redeliver_input_request, :original_redeliver_input_request)
+      Xeno::Channels.singleton_class.remove_method(:original_redeliver_input_request)
+      Xeno::Channels.registry.delete(:recorder)
+    end
+
+    assert_equal [ owed.id ], visited, "the delivered park costs no delivery attempt; the owed one is paid once"
+    assert_equal [ owed.session_id, owed.actions.pluck(:id) ], recorder.cards.last
+    assert_equal 3, recorder.cards.size
+  end
+
   test "ReaperJob performs a sweep" do
     start_fake_llm
     definition = TestDefinition.new
