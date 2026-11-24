@@ -45,6 +45,24 @@ class PackagingTest < ActiveSupport::TestCase
     end
   end
 
+  test "a standalone app keeps its routes when it reloads after an edit under agent/" do
+    Dir.mktmpdir do |dir|
+      env = { "BUNDLE_GEMFILE" => File.join(ROOT, "Gemfile"), "XENO_SKIP_MODEL_REFRESH" => "1",
+              "RAILS_ENV" => "development", "DATABASE_URL" => nil, "XENO_DATABASE" => nil }
+      script = <<~RUBY
+        require "xeno/standalone"
+        Xeno.rails_app
+        Rails.application.reloader.reload!
+        puts "routes: " + Rails.application.routes.routes.map { |route| route.path.spec.to_s }.join(" ")
+      RUBY
+      output, status = Open3.capture2e(env, RbConfig.ruby, "-rbundler/setup", "-I", File.join(ROOT, "lib"), "-e", script,
+                                       chdir: dir)
+
+      assert status.success?, output
+      assert_includes output[/^routes: .*$/].to_s.split, "/agent"
+    end
+  end
+
   test "xeno info reads the app's .env, as xeno server does" do
     Dir.mktmpdir do |dir|
       app = File.join(dir, "demo_agent")

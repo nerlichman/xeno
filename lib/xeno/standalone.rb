@@ -93,11 +93,13 @@ module Xeno
 
       app = Rails.application || StandaloneApplication.instance
       unless app.initialized?
-        app.initialize!
-        app.routes.draw do
+        # Prepended, not drawn: a development reload (an edit under agent/) redraws the routes from
+        # route files, which this app has none of, and keeps only prepended and appended blocks.
+        app.routes.prepend do
           mount Xeno::Engine => "/agent"
           root to: redirect("/agent/dev")
         end
+        app.initialize!
       end
 
       migrate!
