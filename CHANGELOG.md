@@ -296,6 +296,17 @@ after the API has held still through early-adopter feedback.
   the calls the turn left unanswered as denied, so the session's next turn
   starts from a whole transcript. `xeno info` warns while the key is missing,
   and the README quick start has the key step.
+- A standalone app boots with `RAILS_ENV=production`. Eager loading reached the
+  engine generator's unused `ApplicationMailer`, which needs Action Mailer, and
+  standalone apps do not load it; the mailer is gone.
+- Editing a Ruby file under `agent/` while `xeno server` runs no longer leaves every
+  route answering 404 until a restart. The reload keeps the standalone routes,
+  and the edit applies from the next turn.
+- `xeno info` reads `.env`, as `xeno server` does, so it no longer warns that a
+  provider key is missing when the key is set there.
+- The Slack endpoint and its event job load the agent before looking for the
+  Slack channel. In a process that had not used the agent yet, Slack's URL check
+  got a 404 and the job dropped the event.
 
 ## [0.0.2] - 2026-08-13
 
