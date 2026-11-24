@@ -3,6 +3,7 @@
 # Rails lives inside the gem; `xeno server` runs it (web + Solid Queue in
 # one Puma process); `xeno info` prints the resolved agent.
 require "fileutils"
+require_relative "../lib/xeno/version"
 
 def usage
   puts <<~USAGE
@@ -22,10 +23,12 @@ when "new"
 
   FileUtils.mkdir_p(File.join(root, "agent", "tools"))
 
+  # Pinned to this release's minor: a later minor may change what the app relies on.
+  major, minor = Xeno::VERSION.split(".")
   File.write(File.join(root, "Gemfile"), <<~GEMFILE)
     source "https://rubygems.org"
 
-    gem "xeno"
+    gem "xeno", "~> #{major}.#{minor}.0"
     # Loads .env at boot. Remove if you manage secrets another way.
     gem "dotenv"
     gem "puma"
@@ -98,7 +101,7 @@ when "new"
     - `agent/agent.rb` — model choice and provider keys (loaded from .env).
     - `agent/connections/` — remote MCP servers the agent can reach (one file per connection; see the .example there and docs/connections.md in the gem).
 
-    xeno requires RubyLLM 2.2 (`ruby_llm ~> 2.2`) and brings it in itself: do not add a different `ruby_llm` version to the Gemfile.
+    xeno requires RubyLLM 2.2 (`ruby_llm >= 2.2.3, < 2.3`) and brings it in itself: do not add a different `ruby_llm` version to the Gemfile.
 
     After any change under `agent/`, run `xeno info` — it prints the resolved agent and flags misnamed or misplaced files. `xeno server` runs the app; the dev chat UI is at /agent/dev.
   AGENTS

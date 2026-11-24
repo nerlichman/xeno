@@ -10,8 +10,8 @@ after the API has held still through early-adopter feedback.
 ### Added
 
 - MCP connections: `agent/connections/<name>.rb` declares a remote MCP server
-  (Streamable HTTP or stdio, official `mcp` gem `~> 1.10`). A stdio server gets
-  only the variables its `env:` sets plus a few basics such as `PATH` and `HOME`;
+  (Streamable HTTP or stdio, official `mcp` gem 1.10 or 1.11). A stdio server
+  gets only the variables its `env:` sets plus a few basics such as `PATH` and `HOME`;
   `inherit_env: true` hands it the whole environment. Remote tools
   stay out of the toolset — the model discovers them with the built-in
   `connection_search` tool and runs them with `connection_call` under
@@ -177,9 +177,14 @@ after the API has held still through early-adopter feedback.
   Cancel, reset and the poison guard settle such a call the same way instead of
   as denied. Calls that never started still run on recovery, and model calls
   stay at-least-once. Before, a call interrupted mid-body ran again.
-- xeno runs on the released RubyLLM 2.2 (`ruby_llm ~> 2.2`) instead of a pinned
-  git commit, and requires Rails 8.1.4.1 or newer: 8.1.4 is the first release
-  whose JSON decoding works with json 3, and 8.1.4.1 keeps an
+- Dependencies admit only the minor releases the suite has run on: `ruby_llm`
+  `>= 2.2.3, < 2.3` and `mcp` `>= 1.10, < 1.12`. The caps widen in patch
+  releases, each once the upgrade is tested. `xeno new` pins `xeno` to the
+  minor release that made the app (`gem "xeno", "~> 0.1.0"` from any 0.1
+  release) instead of writing a bare `gem "xeno"`.
+- xeno runs on the released RubyLLM 2.2 (`ruby_llm >= 2.2.3, < 2.3`) instead
+  of a pinned git commit, and requires Rails 8.1.4.1 or newer: 8.1.4 is the
+  first release whose JSON decoding works with json 3, and 8.1.4.1 keeps an
   `ActionController::Live` stream from blocking when it is closed or aborted
   with a full buffer, which the event stream endpoint relies on. The scaffold
   Gemfile no longer pins `ruby_llm`.

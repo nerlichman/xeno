@@ -57,7 +57,7 @@ cd demo_agent
 ls -A
 
 # xeno from this checkout; everything else, ruby_llm included, from the scaffold's Gemfile.
-ruby -e 'g = File.read("Gemfile"); File.write("Gemfile", g.sub(%(gem "xeno"), %(gem "xeno", path: "'"$XENO_PATH"'")))'
+ruby -e 'g = File.read("Gemfile"); File.write("Gemfile", g.sub(/^gem "xeno".*$/) { |line| %(#{line}, path: "'"$XENO_PATH"'") })'
 
 say "bundle install"
 bundle install --quiet

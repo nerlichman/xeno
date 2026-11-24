@@ -4,7 +4,7 @@ xeno is a framework for durable AI agents. Built on Rails, it runs standalone (`
 
 A xeno agent is a session that survives restarts and deploys mid-turn, waits days for a human approval without holding a process, and resumes exactly where it stopped. Under the hood, xeno composes [RubyLLM](https://rubyllm.com) for model calls with ActiveJob and ActiveRecord for durability.
 
-xeno requires Ruby 3.2 or newer, Rails 8.1.4.1 or newer, and RubyLLM 2.2 (`ruby_llm ~> 2.2`).
+xeno requires Ruby 3.2 or newer, Rails 8.1.4.1 or newer, and RubyLLM 2.2 (`ruby_llm >= 2.2.3, < 2.3`).
 
 ## The filesystem is the authoring interface
 
