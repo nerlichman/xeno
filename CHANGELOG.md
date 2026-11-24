@@ -25,7 +25,12 @@ after the API has held still through early-adopter feedback.
   started; and a connection that fails to connect or list its tools is
   reported unavailable at once for 30 seconds instead of costing a timeout per
   search. `transport :http` takes `timeout:` (default 30 seconds per response)
-  and `open_timeout:` (default 10). A timed-out call is not sent again.
+  and `open_timeout:` (default 10). A call that never reached the server (a
+  stdio child that had died, a connection that would not open) retries once on
+  a fresh connection. A call that may have reached it is never sent again: one
+  that times out or breaks off before its answer arrives ends `interrupted`,
+  as a call cut off by a crash does, and the model reads that it may have
+  partly run or still be running.
   Guide: docs/connections.md.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
@@ -179,7 +184,8 @@ after the API has held still through early-adopter feedback.
   the turn's claim, just before the tool body runs, so a call that had started
   when its process died never runs again on resume, approved or not. Its action
   ends `interrupted` (a new status, also the outcome of its `call.settled`) and
-  the model reads that the call did not finish and its outcome is unknown.
+  the model reads that the call did not finish, so its outcome is unknown: it
+  may have partly run, or may still be running.
   Cancel, reset and the poison guard settle such a call the same way instead of
   as denied. Calls that never started still run on recovery, and model calls
   stay at-least-once. Before, a call interrupted mid-body ran again.

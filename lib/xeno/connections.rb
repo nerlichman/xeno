@@ -203,7 +203,8 @@ module Xeno
     end
 
     # Runs one discovered tool. Failures — server down, bad arguments, a tool body raising on
-    # the server — come back as error results the model can read; they never fail the turn.
+    # the server — come back as error results the model can read; they never fail the turn. A
+    # call that timed out or broke off raises Xeno::OutcomeUnknown, and its action ends interrupted.
     class ConnectionCall < Xeno::Tool
       def self.tool_name = "connection_call"
 

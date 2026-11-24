@@ -111,8 +111,12 @@ that finds a `running` action never runs the call again: the action becomes
 `interrupted`, its `call.settled` reports that outcome, and the model reads
 
 ```json
-{"interrupted":true,"error":"The call did not finish, so its outcome is unknown. Check before repeating any side effect."}
+{"interrupted":true,"error":"The call did not finish, so its outcome is unknown: it may have partly run, or may still be running. Check before repeating any side effect."}
 ```
+
+A connection call that times out or breaks off after its request reached the server ends
+the same way, in the same run, with the error on its `call.settled` (see Errors in
+[connections.md](connections.md)); it is never sent again either.
 
 Settling a turn (cancel, reset, the poison guard, a schedule park, a worker whose
 model provider has no key) records a started call the same way, never as denied.
@@ -237,7 +241,7 @@ later releases, so keep a default branch.
 | `usage.recorded` | after each model call that wrote usage | `turn_id`, `step`, and what its attempts added to the usage ledger: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `thinking_tokens`, `total_cost`, `entries` |
 | `call.requested` | the model asks for a tool call, one event per call | `turn_id`, `step`, `call_id`, `tool`, `arguments` |
 | `call.started` | the call's body is about to run (the start mark committed) | `turn_id`, `call_id`, `tool` |
-| `call.settled` | the call's result is in the transcript | `turn_id`, `call_id`, `tool`, `outcome`: `completed`, `failed` (with `error` when it raised), `denied`, `interrupted` or `withdrawn` |
+| `call.settled` | the call's result is in the transcript | `turn_id`, `call_id`, `tool`, `outcome`: `completed`, `failed` (with `error` when it raised), `denied`, `interrupted` (with `error` when a connection call timed out or broke off) or `withdrawn` |
 | `interaction.opened` | an approval or a question waits for a person | `turn_id`, `action_id`, `call_id`, `kind` (`approval` or `question`), `tool`, `arguments` |
 | `interaction.settled` | it ends | the same ids, `kind`, `tool`, `outcome`: `approved`, `denied`, `answered`, `withdrawn` or `cancelled`, and the `responder` (the principal who answered; `null` when nobody did) |
 | `connection.searched` | a `connection_search` call | `query`, `hits` |

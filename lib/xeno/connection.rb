@@ -31,6 +31,29 @@ module Xeno
     # anything else is skipped at discovery.
     TOOL_NAME = /\A[A-Za-z0-9_.-]{1,128}\z/
 
+    # The errors of an HTTP connection that never opened, so its request never reached the server.
+    UNOPENED = [
+      Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::EADDRNOTAVAIL, SocketError, Net::OpenTimeout
+    ].freeze
+
+    # The SDK's stdio transport, marking a request that failed before its line was written: the
+    # server never saw it. The SDK yields once the line is written.
+    class StdioTransport < MCP::Client::Stdio # :nodoc:
+      class Unsent < MCP::Client::RequestHandlerError; end
+
+      def send_request(request:)
+        written = false
+        super do
+          written = true
+          yield if block_given?
+        end
+      rescue MCP::Client::RequestHandlerError => e
+        raise if written
+
+        raise Unsent.new(e.message, e.request, error_type: e.error_type, original_error: e.original_error)
+      end
+    end
+
     # One remote tool as discovered and admitted: bare and qualified names, the model-facing
     # description, and the server's JSON Schema (passed to the model verbatim).
     DiscoveredTool = Struct.new(:connection_name, :name, :description, :input_schema, keyword_init: true) do
@@ -164,21 +187,13 @@ module Xeno
       tools.find { |tool| tool.name == bare_name }
     end
 
-    # Calls a remote tool and returns model-readable content. A transport failure on a connected
-    # client drops it and retries once on a fresh connection. A failed connect raises at once, and
-    # so does a timeout, since the server may still be running the call (connection_call converts
-    # either into an error tool result).
+    # Calls a remote tool and returns model-readable content. A call that never reached the server
+    # (a stale client) drops the client and retries once on a fresh connection, and a failed
+    # connect raises at once: connection_call converts either into an error tool result. A call
+    # that may have reached the server, one that timed out or broke off, raises
+    # Xeno::OutcomeUnknown and is never sent again, since the server may have run it.
     def call_tool(bare_name, arguments)
-      client = Connections.pool.client(self)
-      begin
-        response = client.call_tool(name: bare_name, arguments: arguments)
-      rescue MCP::Client::RequestHandlerError => e
-        raise if timed_out?(e)
-
-        Connections.pool.drop(name)
-        response = Connections.pool.client(self).call_tool(name: bare_name, arguments: arguments)
-      end
-      format_result(response)
+      format_result(send_call(bare_name, arguments, retry_stale: true))
     end
 
     def discover_tools(client) # :nodoc: called by the pool under its lock
@@ -233,7 +248,7 @@ module Xeno
         end
       when :stdio
         command = Array(@transport_options[:command]).map(&:to_s)
-        MCP::Client::Stdio.new(
+        StdioTransport.new(
           command: command.first, args: command.drop(1),
           env: @transport_options[:env], inherit_env: @transport_options.fetch(:inherit_env, false),
           read_timeout: @transport_options.fetch(:read_timeout, 30)
@@ -241,9 +256,31 @@ module Xeno
       end
     end
 
-    # The SDK reports an HTTP timeout with Faraday's error inside and a stdio one by its message.
-    def timed_out?(error)
-      error.original_error.is_a?(Faraday::TimeoutError) || error.message.start_with?("Timed out")
+    def send_call(bare_name, arguments, retry_stale:)
+      client = Connections.pool.client(self)
+      begin
+        client.call_tool(name: bare_name, arguments: arguments)
+      rescue MCP::Client::RequestHandlerError => e
+        raise Xeno::OutcomeUnknown, [ e.message, e.original_error&.message ].compact.join(": ") if reached_server?(e)
+        raise unless retry_stale
+
+        Connections.pool.drop(name)
+        send_call(bare_name, arguments, retry_stale: false)
+      end
+    end
+
+    # Whether a failed call may have reached the server and run there. It did not when its request
+    # never left (a stdio line never written, an HTTP connection that never opened) or the server
+    # turned it away (an HTTP 4xx). Anything else may have: a timeout, a connection that broke, a
+    # 5xx, an answer the client could not read.
+    def reached_server?(error)
+      return false if error.is_a?(StdioTransport::Unsent)
+
+      case (cause = error.original_error)
+      when Faraday::ClientError, Faraday::SSLError then false
+      when Faraday::ConnectionFailed then UNOPENED.none? { |kind| cause.wrapped_exception.is_a?(kind) }
+      else true
+      end
     end
 
     def transport_problems

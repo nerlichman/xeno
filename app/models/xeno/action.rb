@@ -13,7 +13,8 @@ module Xeno
     # What the model reads for a call that started and never recorded a result.
     INTERRUPTED_RESULT = JSON.generate({
       interrupted: true,
-      error: "The call did not finish, so its outcome is unknown. Check before repeating any side effect."
+      error: "The call did not finish, so its outcome is unknown: it may have partly run, or may still be running. " \
+             "Check before repeating any side effect."
     })
 
     belongs_to :turn, class_name: "Xeno::Turn"

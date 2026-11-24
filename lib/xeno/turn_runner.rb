@@ -405,8 +405,9 @@ module Xeno
 
     # A raising tool must not reach the queue's retry ladder — without the action-row checkpoint
     # every retry would re-execute it. The exception becomes an error tool result the model can
-    # recover from, and the failed action replays like any other checkpoint. Whatever the result,
-    # it is held to config.max_tool_result_bytes before it is stored (see Xeno::ToolResult).
+    # recover from, and the failed action replays like any other checkpoint; a call whose outcome
+    # is unknown (Xeno::OutcomeUnknown) ends interrupted instead. Whatever the result, it is held
+    # to config.max_tool_result_bytes before it is stored (see Xeno::ToolResult).
     def execute_action(action, call)
       tool_class = definition.tools[call.name] || framework_tools[call.name]
       failure = nil
@@ -427,6 +428,9 @@ module Xeno
                 with_heartbeat { tool.call(tool_call: call, **arguments) }
               end
               stringify_result(result)
+            rescue Xeno::OutcomeUnknown => e
+              failure = e
+              Action::INTERRUPTED_RESULT
             rescue StandardError => e
               failure = e
               JSON.generate({ error: "#{call.name} raised #{e.class.name}: #{e.message}" })
@@ -436,13 +440,19 @@ module Xeno
           JSON.generate({ error: "unknown tool: #{call.name}" })
         end
       content = ToolResult.clamp(content)
+      status =
+        case failure
+        when nil then "completed"
+        when Xeno::OutcomeUnknown then "interrupted"
+        else "failed"
+        end
 
       turn.heartbeat!(token)
       ActiveRecord::Base.transaction do
-        action.update!(status: failure ? "failed" : "completed", output: { "content" => content })
+        action.update!(status: status, output: { "content" => content })
         inject_result(call, content)
       end
-      settled = Action.settled_event_data(turn, call, action, failure ? "failed" : "completed")
+      settled = Action.settled_event_data(turn, call, action, status)
       settled[:error] = failure.message if failure
       session.emit("call.settled", settled)
     end

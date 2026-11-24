@@ -38,6 +38,11 @@ module Xeno
   # provider is missing a setting, usually an API key. The message says what to set and where.
   class ProviderNotConfigured < Error; end
 
+  # A tool call may have taken effect without returning: a connection call that timed out, or
+  # whose connection broke, after its request reached the server. The runner settles the call as
+  # interrupted, as it does a call cut off by a crash, and never sends it again.
+  class OutcomeUnknown < Error; end
+
   # The per-turn runaway guard tripped.
   class MaxStepsExceeded < Error; end
 

@@ -137,9 +137,15 @@ model reads that its outcome is unknown (see "Crashes during a tool call" in
 
 Every failure — server down or unreachable, HTTP 401, unknown tool, arguments failing the
 server's schema, a tool body raising server-side — becomes an error tool result the model can
-read and recover from. It never crashes the turn. A transport error on a connected client
-drops it and retries once on a fresh connection before giving up. A timeout is not retried:
-the server may still be running the call, so sending it again could run it twice.
+read and recover from. It never crashes the turn. A call that never reached the server — a
+stdio child that had died, an HTTP connection that would not open, a session the server had
+dropped — retries once on a fresh connection before giving up.
+
+A call that may have reached the server is never sent again, since that could run it twice.
+When it times out, or the connection breaks before the answer arrives (an HTTP 5xx, or an
+answer the client cannot read, counts the same), the call ends `interrupted`, as a call cut
+off by a crash does: the model reads that it did not finish, may have partly run or still be
+running, and to check before repeating it.
 
 Each connection connects on its own, so a slow server never holds up another connection's
 discovery or calls. A connection that fails to connect or to list its tools is unavailable

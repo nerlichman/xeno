@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # A Streamable HTTP MCP server for connection tests, authored with the SDK the client wraps and
-# served by Puma on PORT. One tool, slow, sleeps the seconds it is given and appends a line to
-# SLOW_LOG each time it is called.
+# served by Puma on PORT. slow sleeps the seconds it is given; crash exits the server mid-call,
+# without answering. Each call appends a line to SLOW_LOG.
 require "mcp"
 require "puma"
 require "puma/configuration"
@@ -20,7 +20,17 @@ class SlowTool < MCP::Tool
   end
 end
 
-server = MCP::Server.new(name: "xeno_test_http", version: "0.0.1", tools: [ SlowTool ])
+class CrashTool < MCP::Tool
+  tool_name "crash"
+  description "Exits the server mid-call, without answering."
+
+  def self.call(server_context: nil)
+    File.open(ENV.fetch("SLOW_LOG"), "a") { |f| f.puts("crash") } if ENV["SLOW_LOG"]
+    exit!(1)
+  end
+end
+
+server = MCP::Server.new(name: "xeno_test_http", version: "0.0.1", tools: [ SlowTool, CrashTool ])
 transport = MCP::Server::Transports::StreamableHTTPTransport.new(server)
 server.transport = transport
 

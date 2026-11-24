@@ -3,17 +3,19 @@
 require "test_helper"
 require "socket"
 
-# What a hung or slow server costs the rest of the process, against real servers. The hung stdio
-# server reads requests and never answers; its children are counted by a marker on their command
-# line. The SDK's handshake asks twice (a discovery probe, then initialize), so one connect to
-# the hung server costs two read timeouts.
+# What a hung, slow or broken server costs the rest of the process, and how a call to it ends,
+# against real servers. The hung stdio server reads requests and never answers; its children are
+# counted by a marker on their command line. The SDK's handshake asks twice (a discovery probe,
+# then initialize), so one connect to the hung server costs two read timeouts.
 class ConnectionPoolTest < ActiveSupport::TestCase
   HUNG = File.expand_path("integration_scripts/mcp_hung_server.rb", __dir__)
   CHARGE = File.expand_path("integration_scripts/mcp_charge_server.rb", __dir__)
   HTTP = File.expand_path("integration_scripts/mcp_http_server.rb", __dir__)
+  SLOW = File.expand_path("integration_scripts/mcp_slow_server.rb", __dir__)
 
   setup do
     @mark = "xeno_hung_#{SecureRandom.hex(4)}"
+    @log = File.join(Dir.mktmpdir, "calls.log")
   end
 
   teardown do
@@ -39,6 +41,18 @@ class ConnectionPoolTest < ActiveSupport::TestCase
       transport :stdio, command: [ RbConfig.ruby, CHARGE ]
     end
   end
+
+  def slow(read_timeout: 1)
+    mark = @mark
+    log = @log
+    Xeno::Connection.new(:remote) do
+      description "A server whose calls are slow or never come back"
+      transport :stdio, command: [ RbConfig.ruby, SLOW, mark ], env: { "SLOW_LOG" => log }, read_timeout: read_timeout
+      approval :never
+    end
+  end
+
+  def calls = File.exist?(@log) ? File.readlines(@log, chomp: true) : []
 
   def children = `pgrep -f #{@mark}`.split.size
 
@@ -109,24 +123,76 @@ class ConnectionPoolTest < ActiveSupport::TestCase
   end
 
   test "the HTTP timeout ends a slow call once, without sending it again" do
-    port = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
-    log = File.join(Dir.mktmpdir, "slow.log")
-    @http_pid = Process.spawn({ "PORT" => port.to_s, "SLOW_LOG" => log }, RbConfig.ruby, HTTP, out: File::NULL, err: File::NULL)
-    wait_for_port(port)
-    connection = Xeno::Connection.new(:remote) do
-      description "A slow HTTP server"
-      transport :http, url: "http://127.0.0.1:#{port}/", timeout: 1
-    end
+    connection = http_server(timeout: 1)
     call = Xeno::Connections::ConnectionCall.new
     call.definition = TestDefinition.new(connections: { "remote" => connection })
 
     assert_equal "slept 0", call.execute(tool: "remote__slow", arguments: { "seconds" => 0 })
-    result, cost = timed { call.execute(tool: "remote__slow", arguments: { "seconds" => 3 }) }
+    error, cost = timed do
+      assert_raises(Xeno::OutcomeUnknown) { call.execute(tool: "remote__slow", arguments: { "seconds" => 3 }) }
+    end
 
     assert_operator cost, :<, 1.8
-    assert_match(/remote__slow failed: RequestHandlerError/, result[:error])
+    assert_instance_of Faraday::TimeoutError, error.cause.original_error
     sleep 0.3
-    assert_equal [ "slow 0", "slow 3" ], File.readlines(log, chomp: true), "a timed-out call is not sent twice"
+    assert_equal [ "slow 0", "slow 3" ], calls, "a timed-out call is not sent twice"
+  end
+
+  test "a stdio call that times out ends interrupted: the model reads that it may still be running" do
+    session, action = run_call(slow, "remote__slow", { "seconds" => 3 })
+
+    assert_equal "interrupted", action.status
+    assert_equal Xeno::Action::INTERRUPTED_RESULT, session.chat.messages_association.where(role: "tool").sole.content
+    assert_match(/may still be running/, Xeno::Action::INTERRUPTED_RESULT)
+    settled = session.events.where(event_type: "call.settled").sole.data
+    assert_equal [ "remote__slow", "interrupted" ], settled.values_at("tool", "outcome")
+    assert_match(/Timed out/, settled["error"])
+    assert_equal [ "slow 3" ], calls, "a timed-out call is not sent twice"
+  end
+
+  test "a call cut off by its server's exit ends with its outcome unknown and is never sent again" do
+    assert_raises(Xeno::OutcomeUnknown) { slow.call_tool("crash", {}) }
+    assert_equal [ "crash" ], calls, "stdio: the call was not sent to a fresh server"
+
+    File.delete(@log)
+    assert_raises(Xeno::OutcomeUnknown) { http_server.call_tool("crash", {}) }
+    assert_equal [ "crash" ], calls, "HTTP: the broken call was not retried"
+  end
+
+  test "a stdio call that never reached its server, whose child had died, is sent once to a fresh one" do
+    connection = slow
+    first = connection.call_tool("slow", { "seconds" => 0 })
+    system("pkill", "-9", "-f", @mark)
+    sleep 0.1 while children.positive?
+
+    second = connection.call_tool("slow", { "seconds" => 0 })
+    assert_match(/\Aslept 0 in \d+\z/, second)
+    refute_equal first, second, "a fresh child answered"
+    assert_equal [ "slow 0", "slow 0" ], calls
+  end
+
+  # Runs one turn whose model calls +tool+ once through connection_call.
+  def run_call(connection, tool, arguments)
+    start_fake_llm do |body|
+      next FakeLLM.text("done") if FakeLLM.tool_result?(body)
+
+      FakeLLM.tool_call("connection_call", { tool: tool, arguments: arguments }, id: "call_remote_1")
+    end
+    definition = TestDefinition.new(connections: { connection.name => connection })
+    session = Xeno::Session.open!(message: "go", definition: definition)
+    turn = session.turns.sole
+    assert_equal :completed, Xeno::TurnRunner.new(turn, definition: definition).run
+    [ session, turn.actions.sole ]
+  end
+
+  def http_server(timeout: 30)
+    port = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
+    @http_pid = Process.spawn({ "PORT" => port.to_s, "SLOW_LOG" => @log }, RbConfig.ruby, HTTP, out: File::NULL, err: File::NULL)
+    wait_for_port(port)
+    Xeno::Connection.new(:remote) do
+      description "A slow HTTP server"
+      transport :http, url: "http://127.0.0.1:#{port}/", timeout: timeout
+    end
   end
 
   def wait_for_port(port)
