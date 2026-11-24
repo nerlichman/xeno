@@ -226,7 +226,7 @@ xeno runs tools inside your app on purpose:
 
 - There is no sandbox and no `bash` tool. The model's only execution surface is the tools you write.
 - That power cuts both ways: prompt injection reaches whatever your tools expose. Keep parameters narrow and typed, scope queries to the session's principal, authorize inside tools with your existing layer, and treat tool output fed back to the model as untrusted.
-- Approvals are the guardrail. Gate anything irreversible or externally visible with `:once` or `:always`.
+- Approvals are the guardrail. Gate anything irreversible or externally visible with `:always`. `:once` asks until someone approves, then lets later calls to the same tool run for the rest of the session, whatever their arguments; the approval card says so.
 - Webhooks verify signatures in constant time, HTTP auth fails closed, and dev routes never mount outside development.
 
 ## Known limitations

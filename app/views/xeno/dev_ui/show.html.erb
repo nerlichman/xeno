@@ -48,6 +48,9 @@
                 <% if card.preview %>
                   <pre class="preview"><%= card.preview %></pre>
                 <% end %>
+                <% if card.scope %>
+                  <p class="muted"><%= card.scope %></p>
+                <% end %>
                 <details class="arguments">
                   <summary>arguments (the record of what you approve)</summary>
                   <pre><%= JSON.pretty_generate(action.input || {}) %></pre>

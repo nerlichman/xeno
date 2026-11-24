@@ -243,6 +243,63 @@ class ParkingTest < ActiveSupport::TestCase
     assert_equal "completed", turn2.reload.status
   end
 
+  # One turn asking for two send_report calls at once, then one more call per later turn.
+  def once_pair_script
+    lambda do |body|
+      if FakeLLM.tool_result_in_current_turn?(body)
+        FakeLLM.text("handled")
+      elsif FakeLLM.last_user_content(body) == "go"
+        FakeLLM.tool_call([ [ "send_report", {}, "call_pair_a" ], [ "send_report", {}, "call_pair_b" ] ])
+      else
+        FakeLLM.tool_call("send_report", {}, id: "call_later_#{body['messages'].size}")
+      end
+    end
+  end
+
+  test "approval :once follows the latest answer: a denial after an approval makes the next call ask" do
+    start_fake_llm(&once_pair_script)
+    definition = TestDefinition.new(tools: { "send_report" => SendReport })
+    session, turn1 = start_session(definition)
+
+    assert_equal :parked, Xeno::TurnRunner.new(turn1, definition: definition).run
+    first, second = turn1.actions.order(:id).to_a
+    assert_equal %w[pending_approval pending_approval], [ first.status, second.status ]
+
+    Xeno::Inputs.approve!(first)
+    assert_equal "pending_approval", second.reload.status, "an approval never covers prompts already waiting"
+    Xeno::Inputs.deny!(second)
+    assert_equal :completed, Xeno::TurnRunner.new(turn1.reload, definition: definition).run
+    assert_equal 1, SendReport.executions
+
+    turn2 = session.reload.stage_turn!("send another", definition: definition)
+    assert_equal :parked, Xeno::TurnRunner.new(turn2, definition: definition).run,
+                 "the denial replaced the approval, so the next call asks again"
+    assert_equal 1, SendReport.executions
+
+    Xeno::Inputs.approve!(turn2.actions.sole)
+    assert_equal :completed, Xeno::TurnRunner.new(turn2.reload, definition: definition).run
+    turn3 = session.reload.stage_turn!("and one more", definition: definition)
+    assert_equal :completed, Xeno::TurnRunner.new(turn3, definition: definition).run,
+                 "a later approval is remembered again"
+    assert_equal 3, SendReport.executions
+  end
+
+  test "approval :once: when the answers to one park disagree, the denial wins whatever its order" do
+    start_fake_llm(&once_pair_script)
+    definition = TestDefinition.new(tools: { "send_report" => SendReport })
+    session, turn1 = start_session(definition)
+
+    assert_equal :parked, Xeno::TurnRunner.new(turn1, definition: definition).run
+    first, second = turn1.actions.order(:id).to_a
+    Xeno::Inputs.deny!(first)
+    Xeno::Inputs.approve!(second)
+    assert_equal :completed, Xeno::TurnRunner.new(turn1.reload, definition: definition).run
+
+    turn2 = session.reload.stage_turn!("send another", definition: definition)
+    assert_equal :parked, Xeno::TurnRunner.new(turn2, definition: definition).run
+    assert_equal 1, SendReport.executions
+  end
+
   test "lambda approval consults the principal" do
     script = ->(body) do
       if FakeLLM.tool_result?(body)

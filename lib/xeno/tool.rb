@@ -36,10 +36,11 @@ module Xeno
       # The human-in-the-loop gate. Gate anything irreversible or externally visible.
       #
       #   approval :never    # default: runs without asking
-      #   approval :once     # asks the first time in a session, then remembered
+      #   approval :once     # asks until approved, then later calls run, whatever their arguments
       #   approval :always   # asks on every call
       #   approval ->(ctx) { ctx.principal&.dig("role") != "admin" }
       #
+      # +:once+ follows the latest answer in the session: a denial makes the next call ask again.
       # The lambda receives an ApprovalContext (session, turn, tool_name, arguments, principal);
       # truthy means approval is required.
       def approval(policy = nil)

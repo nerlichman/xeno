@@ -127,7 +127,8 @@ module Xeno
             choices = Array(action.input&.dig("choices"))
             choices.any? ? "❓ #{question} (#{choices.join(' / ')})" : "❓ #{question}"
           else
-            "⏸ Approval needed: `#{action.tool_name}(#{action.input.to_json})` — reply *approve* or *deny*."
+            prompt = "⏸ Approval needed: `#{action.tool_name}(#{action.input.to_json})` — reply *approve* or *deny*."
+            [ prompt, ToolCard.for(action.tool_name, action.input).scope ].compact.join(" ")
           end
         end
         blocks = actions.flat_map do |action|
@@ -147,6 +148,9 @@ module Xeno
         } ]
         if card.preview
           blocks << { type: "section", text: { type: "mrkdwn", text: escape_mrkdwn(card.preview)[0, 2900] } }
+        end
+        if card.scope
+          blocks << { type: "context", elements: [ { type: "plain_text", text: card.scope, emoji: false } ] }
         end
         blocks << {
           type: "actions",

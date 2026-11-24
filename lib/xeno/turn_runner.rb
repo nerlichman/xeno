@@ -272,7 +272,7 @@ module Xeno
       case policy
       when :never, nil then :run
       when :always then :park
-      when :once then previously_approved?(action.tool_name) ? :run : :park
+      when :once then remembered_approval?(action.tool_name) ? :run : :park
       when Proc
         case result = policy.call(approval_context(action))
         when :approve then :run
@@ -284,14 +284,25 @@ module Xeno
       end
     end
 
-    # :once — an approval granted earlier in this session covers later calls.
-    def previously_approved?(tool_name)
-      Action.joins(:turn)
-            .where(xeno_turns: { session_id: session.id })
-            .where(tool_name: tool_name)
-            .where.not(resolved_at: nil)
-            .where(status: %w[approved completed])
-            .exists?
+    # :once follows the latest human answer to this tool's prompts in the session, whatever the
+    # arguments. The answers to one park count as one answer, and a denial among them wins.
+    def remembered_approval?(tool_name)
+      answers = Action.joins(:turn)
+                      .where(xeno_turns: { session_id: session.id }, tool_name: tool_name, kind: "tool")
+                      .where(status: %w[approved completed failed denied])
+                      .where.not(resolved_at: nil)
+                      .reject { |answer| answer.resolved_by == { "policy" => "auto" } }
+      latest = answers.max_by { |answer| [ answer.resolved_at, answer.id ] }
+      return false unless latest
+
+      answers.select { |answer| same_park?(answer, latest) }.none?(&:denied?)
+    end
+
+    # A turn parks on one batch at a time and resumes only once every prompt in it is answered, so
+    # two answers belong to the same park exactly when their prompts were open together.
+    def same_park?(answer, other)
+      answer.turn_id == other.turn_id &&
+        answer.created_at <= other.resolved_at && other.created_at <= answer.resolved_at
     end
 
     # Connection calls carry the qualified name and the model-authored arguments — the same

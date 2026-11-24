@@ -55,7 +55,14 @@ authored-tool shape: `:always`, `:once`, `:never`, or a lambda. **The default is
 remote tools are someone else's code; a connection opts into less.
 
 The approval record and its events carry the qualified tool name and the model-authored
-arguments — what you approve is what runs. `:once` remembers per qualified name, per session.
+arguments, and the card shows both. With `:always`, what you approve is exactly what runs.
+
+`:once` remembers the latest answer per qualified name for the rest of the session. An
+approval lets later calls to that tool run without asking, whatever their arguments, and the
+card says so. A denial replaces it, so the next call asks again; when several calls to the
+tool wait at once, each needs its own answer and a denial among them wins. When different
+arguments need separate decisions (another amount, another project), use `:always` or a lambda
+that looks at the arguments.
 
 A lambda receives the ApprovalContext (`session`, `turn`, `tool_name` — qualified,
 `arguments`, `principal`) and may decide without a human:

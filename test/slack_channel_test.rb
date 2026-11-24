@@ -520,6 +520,20 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_equal "xeno_input_#{action.id}", buttons["block_id"]
     assert_equal %w[xeno_approve xeno_deny], buttons["elements"].map { |e| e["action_id"] }
     assert_equal [ action.id.to_s ] * 2, buttons["elements"].map { |e| e["value"] }
+    assert_empty blocks.select { |b| b["type"] == "context" }, "an :always approval covers only this call"
+  end
+
+  test "a :once approval card says approving also covers later calls of the tool" do
+    Xeno::Tools::ChargeCard.approval(:once)
+    park_on_charge(channel: "C26", ts: "7600.1")
+
+    prompt = @fake_slack.posts.last
+    scope = prompt["blocks"].find { |b| b["type"] == "context" }
+    assert_equal "Approving also lets later charge_card calls in this session run without asking, " \
+                 "whatever their arguments.", scope.dig("elements", 0, "text")
+    assert_includes prompt["text"], "later charge_card calls in this session", "the text fallback says it too"
+  ensure
+    Xeno::Tools::ChargeCard.approval(:always)
   end
 
   test "an Approve click resolves the action as the clicking user and replaces the card" do

@@ -92,6 +92,12 @@ after the API has held still through early-adopter feedback.
   not loaded: RubyLLM passes the call under that keyword.
 - xeno's transcript messages never broadcast over Turbo, even when the host app
   sets `RubyLLM.config.broadcast_messages`.
+- `approval :once` follows the latest answer. An approval still lets later calls
+  to the tool run without asking for the rest of the session, whatever their
+  arguments, but a later denial now replaces it, so the next call asks again;
+  when the answers to one park disagree, the denial wins. The Slack and dev UI
+  approval cards now say that approving covers later calls, and
+  docs/connections.md no longer says the opposite.
 
 ### Fixed
 

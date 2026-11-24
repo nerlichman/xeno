@@ -69,6 +69,23 @@ class ToolCardTest < ActiveSupport::TestCase
     assert card.preview.end_with?("… (preview clamped)")
   end
 
+  test "a :once card says the approval covers later calls of the tool, whatever their arguments" do
+    once_tool = Class.new(PlainTool) { approval :once }
+    card = Xeno::ToolCard.for("plain_tool", { "a" => 1 }, definition: definition_with("plain_tool" => once_tool))
+    assert_equal "Approving also lets later plain_tool calls in this session run without asking, " \
+                 "whatever their arguments.", card.scope
+
+    always_tool = Class.new(PlainTool) { approval :always }
+    assert_nil Xeno::ToolCard.for("plain_tool", {}, definition: definition_with("plain_tool" => always_tool)).scope
+  end
+
+  test "a connection card names the scope when the connection approves :once" do
+    connection = Xeno::Connection.new(:billing) { approval :once }
+    definition = TestDefinition.new(connections: { "billing" => connection })
+    card = Xeno::ToolCard.for("billing__charge", { "amount_cents" => 5 }, definition: definition)
+    assert_match(/later billing__charge calls in this session run without asking/, card.scope)
+  end
+
   test "nil arguments render as an empty argument hash" do
     card = Xeno::ToolCard.for("plain_tool", nil, definition: definition_with("plain_tool" => PlainTool))
     assert_equal "plain_tool({})", card.label

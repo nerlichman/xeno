@@ -100,7 +100,12 @@ status flip, and the resume enqueue commit in ONE transaction — on a DB-backed
 backends the reaper's sweeps recover the orphan.
 
 Ungated calls in a mixed batch execute (and are recorded) before the park; the resume
-replays them for free. Schedule sessions never park — a blocker deterministically
+replays them for free.
+
+`approval :once` reads the action rows: the latest human answer to that tool's prompts in
+the session decides, whatever the arguments. An approval lets later calls run without asking;
+a denial makes the next call ask again. The answers to one park count as one answer, and a
+denial among them wins. A remembered approval never answers a prompt that is already waiting. Schedule sessions never park — a blocker deterministically
 fails the turn (`schedule runs cannot wait for human input`).
 
 Cancellation is cooperative: the persisted `cancelled` flag is polled by RubyLLM's
