@@ -10,8 +10,12 @@ module Xeno
   # +approvers+ policy lets them. A turn without a principal (single-tenant mode) skips the check.
   # Questions take any answer.
   module Inputs # :nodoc:
-    APPROVE_WORDS = %w[approve approved yes y ok 👍].freeze
-    DENY_WORDS = %w[deny denied no n reject rejected 👎].freeze
+    # What an approval offers, in the order its card shows them: the id a structured answer names,
+    # the label on the button, and the decision it records.
+    APPROVAL_OPTIONS = [
+      { id: "approve", label: "Approve", decision: "approved" },
+      { id: "deny", label: "Deny", decision: "denied" }
+    ].freeze
 
     module_function
 
@@ -99,15 +103,17 @@ module Xeno
       choices.find { |choice| choice.casecmp?(normalized) }
     end
 
-    # The decision +text+ gives an approval: "approved" for an approve word, "denied" for a deny
-    # word, ignoring case. nil when it is neither.
+    # The decision +text+ gives an approval: the option it names by id, by label or by 1-based
+    # number, ignoring case and surrounding whitespace. nil when it names none.
     def match_decision(text)
-      word = text.to_s.strip.downcase
-      if APPROVE_WORDS.include?(word)
-        "approved"
-      elsif DENY_WORDS.include?(word)
-        "denied"
-      end
+      answer = text.to_s.strip
+      option =
+        if answer.match?(/\A\d+\z/)
+          APPROVAL_OPTIONS[answer.to_i - 1] if answer.to_i.between?(1, APPROVAL_OPTIONS.size)
+        else
+          APPROVAL_OPTIONS.find { |opt| answer.casecmp?(opt[:id]) || answer.casecmp?(opt[:label]) }
+        end
+      option&.dig(:decision)
     end
 
     def approvers_policy(tool_name, definition)

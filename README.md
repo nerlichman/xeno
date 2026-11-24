@@ -115,7 +115,7 @@ GET  /agent/v1/sessions/:id/stream         event stream
 GET  /agent/v1/health
 ```
 
-A message to a parked session can answer it in words, on every channel: **approve** or **deny** settles the oldest open approval (from the person who asked, or someone its `approvers` policy allows), and a number, a label or free text answers a question. Any other message from the person who asked withdraws the open requests (see Slack below).
+A message to a parked session can answer it in words, on every channel. An approval answers to its options by id, label or number, in any case: **approve** or **1** approves and **deny** or **2** denies the oldest open approval (from the person who asked, or someone its `approvers` policy allows). A number, a label or free text answers a question. Any other message, "yes" or "ok" included, is an ordinary message: from the person who asked, it withdraws the open requests (see Slack below).
 
 Events are append-only rows with a per-session index. Each turn, model call, tool call, approval or question, and compaction ends with one `*.settled` event carrying its `outcome` (`turn.settled`, `call.settled`, …); [docs/runtime.md](docs/runtime.md#events) lists them all. The stream endpoint serves Server-Sent Events (SSE) or NDJSON (`?format=ndjson`) and replays from any cursor (`?start_index=N`); the same table is your audit log.
 
@@ -156,7 +156,7 @@ Point your Slack app's Events API **and** Interactivity Request URL at `POST /ag
 
 When the agent parks on an approval, a Block Kit card lands in the thread — the tool's label and preview with **Approve**/**Deny** buttons. Questions with choices get option buttons the same way. A click resolves the request as the clicking user and replaces the card with the outcome; buttons, thread replies, and the dev UI can never double-resolve the same request. Thread replies follow the plain-text protocol every channel shares:
 
-- **approve** or **deny** settles an approval
+- **approve** or **deny** (any case), or **1** or **2**, settles an approval
 - a number ("2") or a label ("tuesday") picks a choice
 - any text answers a free-form question
 - any other reply from the person who asked withdraws the requests still open (the calls do not run) and the agent reads it in the same turn; anyone else's reply waits for the turn to end

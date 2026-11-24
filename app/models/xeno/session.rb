@@ -93,12 +93,12 @@ module Xeno
     # - none: it starts a turn, staged and enqueued at once.
     # - running or not yet started, and +principal+ is the turn's requester: it joins the turn,
     #   reaching the model at the next model call. <tt>steer: false</tt> makes it wait instead.
-    # - parked: a message that answers the oldest open input answers it: an approve or deny word
-    #   for an approval (from someone who may answer it, see Xeno::Inputs), any text for a
-    #   free-form question, a choice by number or label. Otherwise one from the requester
-    #   withdraws every unanswered approval and question (the calls end denied, without running)
-    #   and joins the turn, which resumes; the turn cannot end until its requester acts, so
-    #   +steer+ makes no difference here.
+    # - parked: a message that answers the oldest open input answers it: for an approval, an
+    #   option by id, label or number (approve or 1, deny or 2) from someone who may answer it
+    #   (see Xeno::Inputs); any text for a free-form question; a choice by number or label.
+    #   Otherwise one from the requester withdraws every unanswered approval and question (the
+    #   calls end denied, without running) and joins the turn, which resumes; the turn cannot end
+    #   until its requester acts, so +steer+ makes no difference here.
     # - otherwise it waits for the turn to end and becomes a turn of its own, under its sender. On
     #   a parked session it is staged at once, as a visible turn.
     #
@@ -288,9 +288,10 @@ module Xeno
     private :cancel_open_turns!
 
     # Answers the oldest open input of a parked turn with this message when the message answers
-    # it: an approve or deny word for an approval, any text for a free-form question, a matching
-    # choice otherwise. Returns the answered action, or nil. A message carrying files answers
-    # nothing, and an approval word from someone who may not answer is an ordinary message.
+    # it: an option by id, label or number for an approval, any text for a free-form question, a
+    # matching choice otherwise. Returns the answered action, or nil. A message carrying files
+    # answers nothing, and an approval answer from someone who may not answer is an ordinary
+    # message.
     def answer_open_input!(turn, content, principal, definition)
       oldest = turn.actions.where(status: "pending_approval").order(:id).first
       return unless oldest && Attachments.blob_ids_of(content).empty?

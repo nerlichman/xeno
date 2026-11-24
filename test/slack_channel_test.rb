@@ -209,7 +209,7 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     session = Xeno::Session.order(:id).last
 
     perform_enqueued_jobs do
-      signed_post(mention_event("no", channel: "C12", ts: "4000.9", thread_ts: "4000.1"))
+      signed_post(mention_event("deny", channel: "C12", ts: "4000.9", thread_ts: "4000.1"))
     end
 
     assert_equal "denied", session.turns.sole.actions.sole.reload.status
@@ -564,6 +564,33 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     ENV.delete("CHARGE_LOG")
   end
 
+  test "a reply of ok is an ordinary reply: the requester's withdraws the approval and the agent reads it" do
+    @channel.thread_replies(true)
+    charge_log = File.join(Dir.mktmpdir, "charges.txt")
+    ENV["CHARGE_LOG"] = charge_log
+    start_fake_llm do |body|
+      if FakeLLM.tool_result?(body)
+        FakeLLM.text("not charging, you said: #{FakeLLM.last_user_content(body)}")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: 4200 }, id: "call_ok_reply")
+      end
+    end
+    perform_enqueued_jobs { signed_post(mention_event("charge me", channel: "C34", ts: "8400.1")) }
+    session = Xeno::Session.order(:id).last
+    action = session.turns.sole.actions.sole
+
+    perform_enqueued_jobs do
+      signed_post(channel_message_event("ok", channel: "C34", ts: "8400.2", thread_ts: "8400.1"))
+    end
+
+    assert_equal "denied", action.reload.status
+    assert action.output["withdrawn"], "ok is not an answer"
+    refute File.exist?(charge_log)
+    assert_equal "not charging, you said: ok", @fake_slack.posts.last["text"]
+  ensure
+    ENV.delete("CHARGE_LOG")
+  end
+
   test "a Slack file without a size is capped while downloading, and the message lands" do
     Xeno.config.max_attachment_bytes = 8
     error = assert_raises(Xeno::Error, "a body past the cap is never returned") do
@@ -706,12 +733,12 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
 
     perform_enqueued_jobs do
       signed_post(mention_event("approve", channel: "C27", ts: "7700.2", thread_ts: "7700.1", user: "U9"))
-      signed_post(channel_message_event("no", channel: "C27", ts: "7700.3", thread_ts: "7700.1", user: "U9"))
+      signed_post(channel_message_event("deny", channel: "C27", ts: "7700.3", thread_ts: "7700.1", user: "U9"))
     end
     assert_equal "pending_approval", action.reload.status
     refute File.exist?(charge_log)
     held = session.turns.where.not(id: action.turn_id).order(:sequence)
-    assert_equal [ "approve", "no" ], held.flat_map { |turn| turn.user_message["contents"] }.map(&:strip),
+    assert_equal [ "approve", "deny" ], held.flat_map { |turn| turn.user_message["contents"] }.map(&:strip),
       "the replies wait for the parked turn to end"
 
     perform_enqueued_jobs do

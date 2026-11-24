@@ -155,10 +155,14 @@ after the API has held still through early-adopter feedback.
   why, answers already given stand, and the same turn resumes with the
   message. A message that answers the oldest open input answers it instead,
   on every channel: free text, or a choice by number or label, for a question;
-  an approve or deny word (approve, yes, ok, deny, no and the rest of the Slack
-  list) for an approval, when the sender may answer it. Others' messages still
-  wait. Before, every unrelated message was held until the approval was
-  answered, and approve and deny words only answered on Slack.
+  for an approval, one of its options by id or label (`approve`, `deny`, any
+  case) or by number (`1`, `2`), when the sender may answer it. Any other text
+  is an ordinary message. Others' messages still wait. Before, every unrelated
+  message was held until the approval was answered, and only Slack read words
+  as answers, with a longer list: `approved`, `yes`, `y`, `ok` and 👍
+  approved, and `denied`, `no`, `n`, `reject`, `rejected` and 👎 denied. Those
+  are ordinary messages now, so a reply such as "ok" from the requester
+  withdraws the approval instead of approving it.
 - Event and response fields for the above: `message.received` carries
   `joined: true` (with `turn_id`) for a message that joined the active turn
   and keeps `queued: true` for one that waits; its old `steer` field is gone,

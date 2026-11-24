@@ -258,7 +258,7 @@ class SteeringTest < ActiveSupport::TestCase
     assert_equal [ "approved", ALICE ], [ first.reload.status, first.resolved_by ]
     assert_equal "waiting", turn.reload.status, "one word answers one approval"
 
-    session.receive_message!("no", definition: definition)
+    session.receive_message!("deny", definition: definition)
     assert_equal [ "denied", ALICE ], [ second.reload.status, second.resolved_by ]
     assert_equal({ "denied" => true, "reason" => "denied by user" }, JSON.parse(second.output["content"]))
     assert_equal "pending", turn.reload.status
@@ -269,6 +269,48 @@ class SteeringTest < ActiveSupport::TestCase
     assert_equal %w[completed denied], outcomes(session, "call.settled")
     settled = session.events.where(event_type: "interaction.settled").order(:index).map(&:data)
     assert_equal [ [ "approved", ALICE ], [ "denied", ALICE ] ], settled.map { |d| d.values_at("outcome", "responder") }
+  end
+
+  test "an approval answers to its option id, its label or its number, any case and surrounding whitespace" do
+    [ "approve", "APPROVE", " Approve\n", "1", " 1 " ].each do |text|
+      assert_equal "approved", Xeno::Inputs.match_decision(text), text.inspect
+    end
+    [ "deny", "Deny", "dEnY ", "2", "\t2" ].each do |text|
+      assert_equal "denied", Xeno::Inputs.match_decision(text), text.inspect
+    end
+    [ *%w[approved yes y ok 👍 denied no n reject rejected 👎], "0", "3", "approve!", "approve it", "" ].each do |text|
+      assert_nil Xeno::Inputs.match_decision(text), text.inspect
+    end
+  end
+
+  test "a number answers an approval: 1 approves and 2 denies" do
+    _fake, definition, session, turn = park_two
+    first, second = turn.actions.order(:id)
+
+    assert_equal turn, session.receive_message!("1", definition: definition)
+    assert_equal [ "approved", ALICE ], [ first.reload.status, first.resolved_by ]
+    session.receive_message!(" 2 ", definition: definition)
+    assert_equal [ "denied", ALICE ], [ second.reload.status, second.resolved_by ]
+    refute second.output["withdrawn"], "a denial, not a withdrawal"
+
+    assert_equal :completed, run_turn(turn, definition)
+    assert_equal 1, Gated.runs
+    assert_equal "read 2 results and: do both", agent_reply(session), "an answer is not a message"
+  end
+
+  test "a word that names no option is an ordinary message: the requester's yes withdraws the approvals" do
+    fake, definition, session, turn = park_two
+
+    assert_equal turn, session.receive_message!("yes", definition: definition)
+    actions = turn.actions.order(:id).to_a
+    assert_equal %w[denied denied], actions.map(&:status)
+    assert(actions.all? { |action| action.output["withdrawn"] })
+
+    assert_equal :completed, run_turn(turn, definition)
+    assert_equal 0, Gated.runs, "a withdrawn approval never runs"
+    assert_equal "read 2 results and: yes", agent_reply(session), "the model reads the word as a message"
+    assert_equal "yes", FakeLLM.last_user_content(fake.requests.last)
+    assert_equal %w[withdrawn withdrawn], outcomes(session, "interaction.settled")
   end
 
   test "a parked question takes the requester's free text as its answer; a choice question it doesn't match is withdrawn" do
