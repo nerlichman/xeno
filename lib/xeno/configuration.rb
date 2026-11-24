@@ -51,8 +51,9 @@ module Xeno
 
     # Inbound attachment caps, checked before a byte is stored. max_attachment_bytes: nil =
     # unlimited size. attachment_content_types: an allow list of MIME types ("image/*" prefix
-    # globs work); nil = any type.
-    attr_accessor :max_attachment_bytes, :attachment_content_types
+    # globs work); nil = any type. max_attachments_per_message: how many files one message may
+    # carry; nil = no limit.
+    attr_accessor :max_attachment_bytes, :attachment_content_types, :max_attachments_per_message
 
     # Fail-closed HTTP auth lambda. Receives the request; a falsy return is a 401; a truthy return
     # becomes the request principal.
@@ -92,6 +93,7 @@ module Xeno
         application/pdf text/plain text/markdown text/csv
         audio/mpeg audio/wav
       ]
+      @max_attachments_per_message = 10
       @authenticate = nil
       @stream_poll_interval = 0.25
       @stream_catch_up_batch = 500

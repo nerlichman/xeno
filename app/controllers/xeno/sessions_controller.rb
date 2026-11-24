@@ -8,9 +8,10 @@ module Xeno
     # POST /v1/sessions { message:, continuation_token: (optional) } Client-supplied tokens are
     # restricted to the reserved `http:` namespace — a crafted `slack:<channel>:<ts>` token would
     # otherwise hijack which Slack thread the agent posts into. Multipart requests may add files
-    # under `files` (caps: config.max_attachment_bytes / attachment_content_types).
+    # under `files` (caps: config.max_attachment_bytes / attachment_content_types /
+    # max_attachments_per_message); they are stored only once the request is otherwise valid.
     def create
-      message = attach_files(params.require(:message))
+      text = params.require(:message)
       token = params[:continuation_token].presence
       if token && !token.start_with?("http:")
         return render json: { error: "client-supplied continuation_token must use the http: namespace" },
@@ -18,6 +19,7 @@ module Xeno
       end
       token ||= "http:#{SecureRandom.base58(24)}"
 
+      message = attach_files(text)
       session = Session.start!(
         message: message,
         channel: "http",
@@ -28,9 +30,12 @@ module Xeno
       render json: { session_id: session.id, continuation_token: session.continuation_token },
              status: :created
     rescue ActiveRecord::RecordNotUnique
+      # The session never opened, so nothing references the uploads.
+      Attachments.purge!(Attachments.blobs_of(message))
       render json: { error: "continuation_token already in use by an active session" },
              status: :conflict
     rescue Xeno::Error => e
+      Attachments.purge!(Attachments.blobs_of(message))
       render json: { error: e.message }, status: :unprocessable_entity
     end
 

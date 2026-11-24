@@ -504,6 +504,57 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_empty @fake_slack.file_downloads, "over-cap files are never downloaded"
   end
 
+  test "an approval word that carries a file is held with its file, never an answer" do
+    _session, action = park_on_charge(channel: "C32", ts: "8200.1")
+    event = mention_event("approve", channel: "C32", ts: "8200.2", thread_ts: "8200.1")
+    event[:event][:files] = [ { name: "pixel.png", mimetype: "image/png", size: 15,
+                                url_private_download: "#{@fake_slack.url}/files/pixel.png" } ]
+
+    perform_enqueued_jobs { signed_post(event) }
+
+    assert_equal "pending_approval", action.reload.status
+    held = action.turn.session.turns.order(:sequence).last.user_message["contents"].sole
+    assert_equal "approve", held["text"]
+    assert_equal 1, held["blob_ids"].size, "the file rides along with the held message"
+  end
+
+  test "a Slack file without a size is capped while downloading, and the message lands" do
+    Xeno.config.max_attachment_bytes = 8
+    error = assert_raises(Xeno::Error, "a body past the cap is never returned") do
+      @channel.send(:download_file, "#{@fake_slack.url}/files/pixel.png")
+    end
+    assert_equal "larger than 8 bytes", error.message
+
+    start_fake_llm { |_body| FakeLLM.text("noted") }
+    event = mention_event("<@BOT1> no size", channel: "C33", ts: "8300.1")
+    event[:event][:files] = [ { name: "pixel.png", mimetype: "image/png",
+                                url_private_download: "#{@fake_slack.url}/files/pixel.png" } ]
+    perform_enqueued_jobs { signed_post(event) }
+
+    user_row = Xeno::Session.order(:id).last.chat.messages_association.where(role: "user").sole
+    assert_equal "no size", user_row.content
+    assert_not user_row.attachments.attached?
+  ensure
+    Xeno.config.max_attachment_bytes = 10 * 1024 * 1024
+  end
+
+  test "the bot token goes only to Slack's hosts: a file elsewhere is skipped" do
+    start_fake_llm { |_body| FakeLLM.text("noted") }
+    event = mention_event("<@BOT1> elsewhere", channel: "C34", ts: "8400.1")
+    event[:event][:files] = [ { name: "pixel.png", mimetype: "image/png", size: 15,
+                                url_private_download: "http://localhost:#{@fake_slack.port}/files/pixel.png" } ]
+    perform_enqueued_jobs { signed_post(event) }
+
+    assert_empty @fake_slack.file_downloads, "nothing was fetched with the token"
+    user_row = Xeno::Session.order(:id).last.chat.messages_association.where(role: "user").sole
+    assert_equal "elsewhere", user_row.content
+    assert_not user_row.attachments.attached?
+
+    assert @channel.send(:slack_file_host?, URI("https://files.slack.com/files-pri/T1-F1/x.png"))
+    assert_not @channel.send(:slack_file_host?, URI("http://files.slack.com/x.png")), "never in clear text"
+    assert_not @channel.send(:slack_file_host?, URI("https://files.slack.com.example.net/x.png"))
+  end
+
   test "the approval prompt carries a Block Kit card: label, preview, buttons" do
     _session, action = park_on_charge(channel: "C20", ts: "7000.1")
 

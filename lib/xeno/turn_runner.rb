@@ -334,9 +334,9 @@ module Xeno
       ActiveRecord::Base.transaction do
         action.update!(status: "denied", output: { "content" => content },
                        resolved_at: Time.current, resolved_by: { "policy" => "auto" })
+        Inputs.mirror_decision(action, "denied")
         inject_result(call, content)
       end
-      Inputs.mirror_decision(action, "denied")
       session.emit("action.result", {
         turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "denied"
       })

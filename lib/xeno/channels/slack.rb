@@ -445,10 +445,19 @@ module Xeno
       end
 
       # Shared files become attachments (files:read scope). Caps are checked against Slack's
-      # metadata before the download and against the actual bytes after; a file over the caps is
-      # skipped with a warning, never a dropped message.
+      # metadata before the download, while the bytes stream in, and against the stored bytes; a
+      # file over the caps, past the per-message count, or hosted off Slack is skipped with a
+      # warning, never a dropped message.
       def store_files(files)
-        Array(files).filter_map do |file|
+        files = Array(files)
+        limit = Xeno.config.max_attachments_per_message
+        if limit && files.size > limit
+          Rails.logger.warn("xeno: slack message carries #{files.size} files; keeping the first #{limit}")
+          files = files.first(limit)
+        end
+
+        files.filter_map do |file|
+          Rails.logger.warn("xeno: slack file #{file['name']} has no size; checking it while downloading") if file["size"].nil?
           Attachments.validate!(filename: file["name"], content_type: file["mimetype"],
                                 byte_size: file["size"])
           bytes = download_file(file["url_private_download"] || file["url_private"])
@@ -462,19 +471,43 @@ module Xeno
         end
       end
 
+      # Streams one file with the bot token, aborting once it passes max_attachment_bytes, so a
+      # missing or understated size never buffers more than the cap. The token only goes to
+      # Slack's own hosts (or the api_base host an offline setup points at).
       def download_file(url)
         return nil if url.blank?
 
         uri = URI(url)
+        unless slack_file_host?(uri)
+          Rails.logger.warn("xeno: slack file on #{uri.host.inspect} is not on a Slack host — skipped")
+          return nil
+        end
+
         request = Net::HTTP::Get.new(uri)
         request["Authorization"] = "Bearer #{bot_token}"
-        response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", read_timeout: 30) do |http|
-          http.request(request)
-        end
-        return response.body if response.is_a?(Net::HTTPSuccess)
+        limit = Xeno.config.max_attachment_bytes
+        Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", read_timeout: 30) do |http|
+          http.request(request) do |response|
+            unless response.is_a?(Net::HTTPSuccess)
+              Rails.logger.warn("xeno: slack file download failed: #{response.code}")
+              return nil
+            end
 
-        Rails.logger.warn("xeno: slack file download failed: #{response.code}")
-        nil
+            body = "".b
+            response.read_body do |chunk|
+              body << chunk
+              raise Xeno::Error, "larger than #{limit} bytes" if limit && body.bytesize > limit
+            end
+            return body
+          end
+        end
+      end
+
+      def slack_file_host?(uri)
+        host = uri.host.to_s.downcase
+        return true if host == URI(api_base).host
+
+        uri.scheme == "https" && (host == "slack.com" || host.end_with?(".slack.com"))
       end
 
       # A reply into a waiting thread resolves the first pending input;
@@ -485,6 +518,7 @@ module Xeno
       # - questions with choices: match by 1-based index, label, or exact
       #   option text; no match holds.
       # - free-form questions: any text is the answer.
+      # - a reply carrying files always holds, files included.
       def continue_session(session, content, principal)
         text = Attachments.text_of(content)
         pending = Action.joins(:turn)
@@ -492,7 +526,7 @@ module Xeno
                         .order(:id)
                         .first
 
-        if pending && session.status == "waiting"
+        if pending && session.status == "waiting" && Attachments.blob_ids_of(content).empty?
           if pending.kind == "question"
             answer = match_answer(pending, text)
             if answer

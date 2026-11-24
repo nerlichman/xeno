@@ -29,13 +29,42 @@ module Xeno
       ActiveStorage::Blob.create_and_upload!(io: io, filename: filename.to_s, content_type: content_type)
     end
 
-    # Uploaded files from a controller (multipart `files`), stored in order. Raises Xeno::Error
-    # on the first file over the caps — the request fails before anything reaches the session.
+    # Uploaded files from a controller (multipart `files`), stored in order. Every file is
+    # checked against the caps before the first is stored, and a failure while storing purges
+    # what was stored, so a rejected request keeps no bytes.
     def store_uploads!(uploads)
-      Array(uploads).reject(&:blank?).map do |upload|
-        store!(io: upload, filename: upload.original_filename,
-               content_type: upload.content_type, byte_size: upload.size)
+      uploads = Array(uploads).reject(&:blank?)
+      validate_count!(uploads.size)
+      uploads.each do |upload|
+        validate!(filename: upload.original_filename, content_type: upload.content_type, byte_size: upload.size)
       end
+
+      stored = []
+      uploads.each do |upload|
+        stored << store!(io: upload, filename: upload.original_filename,
+                         content_type: upload.content_type, byte_size: upload.size)
+      end
+      stored
+    rescue StandardError
+      purge!(stored)
+      raise
+    end
+
+    def validate_count!(count)
+      limit = Xeno.config.max_attachments_per_message
+      return unless limit && count > limit
+
+      raise Xeno::Error, "too many files (#{count}; limit #{limit} per message)"
+    end
+
+    # Deletes blobs nothing will reference, such as the uploads of a rejected request.
+    def purge!(blobs)
+      Array(blobs).each(&:purge)
+    end
+
+    # The blobs a message payload carries.
+    def blobs_of(content)
+      resolve(blob_ids_of(content))
     end
 
     def validate!(filename:, content_type:, byte_size:)

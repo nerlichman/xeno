@@ -33,8 +33,8 @@ Xeno.agent do
 end
 ```
 
-`start_fake_llm` wires `RubyLLM.configure { |c| c.ollama_api_base = ... }` for you and
-stops the server after each test.
+`start_fake_llm` wires `RubyLLM.configure { |c| c.ollama_api_base = ... }` for you, then
+stops the server after each test and puts the api base back the way it was.
 
 ## A worked example
 

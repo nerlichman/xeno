@@ -15,6 +15,21 @@ class FakeLLMHarnessTest < ActiveSupport::TestCase
     end
   end
 
+  test "start_fake_llm puts RubyLLM's Ollama api base back after the test" do
+    previous = RubyLLM.config.ollama_api_base
+    RubyLLM.configure { |c| c.ollama_api_base = "http://ollama.internal:11434/v1" }
+    helper = Class.new(Class.new { def after_teardown; end }) { include Xeno::TestHelper }.new
+    helper.start_fake_llm
+    helper.start_fake_llm
+    assert_match(/127\.0\.0\.1/, RubyLLM.config.ollama_api_base)
+
+    helper.after_teardown
+    assert_equal "http://ollama.internal:11434/v1", RubyLLM.config.ollama_api_base,
+                 "a later test that never starts a fake keeps its own configuration"
+  ensure
+    RubyLLM.configure { |c| c.ollama_api_base = previous }
+  end
+
   test "default script returns a text answer" do
     start_fake_llm
     chat = fake_chat

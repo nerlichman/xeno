@@ -6,11 +6,32 @@ module Xeno
   module Standalone
     module_function
 
+    DEFAULT_TURN_CONCURRENCY = 10
+
     # How many turns the standalone process runs at once. Tune with XENO_TURN_CONCURRENCY;
     # the default is 10. Without this config Solid Queue would fall back to 3 worker threads
-    # without saying so anywhere.
+    # without saying so anywhere. A value that is not a whole number falls back to the default
+    # and one below 1 becomes 1, each with a warning: zero worker threads would run nothing.
     def turn_concurrency
-      ENV.fetch("XENO_TURN_CONCURRENCY", 10).to_i
+      raw = ENV["XENO_TURN_CONCURRENCY"]
+      return DEFAULT_TURN_CONCURRENCY if raw.nil?
+
+      value = Integer(raw.strip, 10, exception: false)
+      if value.nil?
+        warn_once("XENO_TURN_CONCURRENCY=#{raw.inspect} is not a whole number; using #{DEFAULT_TURN_CONCURRENCY}")
+        DEFAULT_TURN_CONCURRENCY
+      elsif value < 1
+        warn_once("XENO_TURN_CONCURRENCY=#{raw.inspect} would run no turns; using 1")
+        1
+      else
+        value
+      end
+    end
+
+    # Boot reads the setting twice (pool size, worker config); say it once.
+    def warn_once(message)
+      @warned ||= Set.new
+      Kernel.warn("xeno: #{message}") if @warned.add?(message)
     end
 
     # The connection pool the one standalone process needs: two per concurrent turn (the job
@@ -33,8 +54,9 @@ module Xeno
         "workers" => [ { "queues" => "*", "threads" => turn_concurrency, "polling_interval" => 0.1 } ],
         "dispatchers" => [ { "polling_interval" => 1 } ]
       }
-      File.write(root.join("storage", "queue.yml"), YAML.dump({ env.to_s => section }))
-      ENV["SOLID_QUEUE_CONFIG"] = File.join("storage", "queue.yml")
+      path = root.join("storage", "queue.yml")
+      File.write(path, YAML.dump({ env.to_s => section }))
+      ENV["SOLID_QUEUE_CONFIG"] = path.to_s
     end
   end
 end

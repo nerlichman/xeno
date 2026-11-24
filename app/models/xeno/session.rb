@@ -221,7 +221,7 @@ module Xeno
           action.update!(status: "denied", output: { "content" => content }) if action && status == "denied"
           chat_record.add_message(role: :tool, content: content, tool_call_id: call.id)
         end
-        emit("action.result", { turn_id: turn.id, call_id: call.id, tool: call.name, status: status })
+        emit("action.result", { turn_id: turn.id, call_id: call.id, tool: action&.tool_name || call.name, status: status })
       end
     end
 

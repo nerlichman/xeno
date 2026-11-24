@@ -30,7 +30,8 @@ module Xeno
     def show
       @session = Session.find(params[:id])
       @usage = @session.usage_summary
-      @messages = @session.chat.messages_association.order(:id)
+      @messages = @session.chat.messages_association.includes(:ruby_llm_tool_calls).order(:id)
+      @messages = @messages.with_attached_attachments if @messages.respond_to?(:with_attached_attachments)
       @pending_actions = Action.joins(:turn)
                                .where(xeno_turns: { session_id: @session.id }, status: "pending_approval")
                                .order(:id)

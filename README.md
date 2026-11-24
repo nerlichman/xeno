@@ -152,12 +152,13 @@ Scopes at a glance: `app_mentions:read` + `chat:write` (base), `im:history` (DMs
 
 ## Attachments
 
-Inbound files reach the model as RubyLLM attachments, stored via ActiveStorage on the user's message row so they survive restarts and replays like everything else. Three ways in: multipart `files` on the HTTP endpoints, the dev UI's file picker, and Slack shares. Two caps guard the door, checked before a byte is stored:
+Inbound files reach the model as RubyLLM attachments, stored via ActiveStorage on the user's message row so they survive restarts and replays like everything else. Three ways in: multipart `files` on the HTTP endpoints, the dev UI's file picker, and Slack shares. Three caps guard the door, checked before a byte is stored, and a rejected request keeps none of its files:
 
 ```ruby
 Xeno.configure do |config|
   config.max_attachment_bytes = 10.megabytes            # nil = unlimited
   config.attachment_content_types = %w[image/* application/pdf text/plain]
+  config.max_attachments_per_message = 10               # nil = unlimited
 end
 ```
 

@@ -180,6 +180,49 @@ class ConnectionRunnerTest < ActiveSupport::TestCase
     assert_equal 1, charges.size
   end
 
+  test "settling a parked connection call reports the qualified tool name" do
+    start_fake_llm do |_body|
+      FakeLLM.tool_call("connection_call", { tool: "billing__charge", arguments: { amount_cents: 3 } },
+                        id: "call_conn_settle")
+    end
+    definition = definition_for(billing_connection)
+    session, turn = start_session(definition)
+    assert_equal :parked, Xeno::TurnRunner.new(turn, definition: definition).run
+
+    session.settle_unanswered_tool_calls!(turn, reason: "cancelled by user")
+
+    result = session.events.where(event_type: "action.result").sole
+    assert_equal "billing__charge", result.data["tool"], "the same name the request and the action row carry"
+  end
+
+  test "an automatic denial and its mirrored approval commit together" do
+    start_fake_llm do |body|
+      if FakeLLM.tool_result?(body)
+        FakeLLM.text("refused")
+      else
+        FakeLLM.tool_call("connection_call", { tool: "billing__charge", arguments: { amount_cents: 9 } },
+                          id: "call_conn_mirror")
+      end
+    end
+    definition = definition_for(billing_connection { approval ->(_ctx) { :deny } })
+    _session, turn = start_session(definition)
+
+    Xeno::Inputs.singleton_class.alias_method(:original_mirror_decision, :mirror_decision)
+    Xeno::Inputs.define_singleton_method(:mirror_decision) { |*| raise IOError, "crash while mirroring" }
+    begin
+      assert_raises(IOError) { Xeno::TurnRunner.new(turn, definition: definition).run }
+    ensure
+      Xeno::Inputs.singleton_class.alias_method(:mirror_decision, :original_mirror_decision)
+      Xeno::Inputs.singleton_class.remove_method(:original_mirror_decision)
+    end
+    assert_equal "pending", turn.actions.sole.status, "the denial rolled back with the mirror"
+
+    assert_equal :completed, Xeno::TurnRunner.new(turn.reload, definition: definition).run
+    action = turn.actions.sole
+    assert_equal "denied", action.status
+    assert_equal "denied", RubyLLM::ActiveRecord::ToolCall.find_by(tool_call_id: action.tool_call_id).approval
+  end
+
   test "an approval lambda returning :deny settles the call without a human" do
     script = ->(body) do
       if FakeLLM.tool_result?(body)

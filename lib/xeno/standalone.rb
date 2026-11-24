@@ -119,7 +119,7 @@ module Xeno
 
       path = StandaloneApplication::APP_ROOT.join("storage", "recurring.yml")
       File.write(path, YAML.dump({ Rails.env.to_s => section }))
-      ENV["SOLID_QUEUE_RECURRING_SCHEDULE"] ||= File.join("storage", "recurring.yml")
+      ENV["SOLID_QUEUE_RECURRING_SCHEDULE"] ||= path.to_s
     end
 
     def migrate!

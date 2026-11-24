@@ -25,7 +25,22 @@ class StandaloneQueueConfigTest < ActiveSupport::TestCase
     assert_equal 10, config["workers"].first["threads"]
     assert_equal "*", config["workers"].first["queues"]
     assert config["dispatchers"].any?, "delayed jobs need a dispatcher"
-    assert_equal File.join("storage", "queue.yml"), ENV["SOLID_QUEUE_CONFIG"]
+    assert_equal @root.join("storage", "queue.yml").to_s, ENV["SOLID_QUEUE_CONFIG"],
+                 "absolute, so a process started elsewhere finds it"
+  end
+
+  test "a concurrency that would run no turns, or is not a number, is corrected with a warning" do
+    { "0" => [ 1, true ], "-4" => [ 1, true ], "abc" => [ 10, true ], "ten" => [ 10, true ],
+      " 12 " => [ 12, false ] }.each do |raw, (threads, warns)|
+      ENV["XENO_TURN_CONCURRENCY"] = raw
+      ENV.delete("SOLID_QUEUE_CONFIG")
+      Xeno::Standalone.instance_variable_set(:@warned, nil)
+      _out, err = capture_io { Xeno::Standalone.write_queue_config!(@root) }
+
+      config = YAML.safe_load_file(@root.join("storage", "queue.yml")).fetch(Rails.env.to_s)
+      assert_equal threads, config["workers"].first["threads"], "XENO_TURN_CONCURRENCY=#{raw.inspect}"
+      assert_equal warns, err.include?("xeno: XENO_TURN_CONCURRENCY=#{raw.inspect}"), "warning for #{raw.inspect}"
+    end
   end
 
   test "XENO_TURN_CONCURRENCY sets the worker threads" do

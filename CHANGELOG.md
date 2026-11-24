@@ -36,16 +36,21 @@ after the API has held still through early-adopter feedback.
 - Public test helpers (`require "xeno/test_helper"`): `Xeno::FakeLLM`, the
   scripted offline model the gem's own suite runs on, plus park/resume
   assertions (`start_fake_llm`, `assert_parked`, `agent_reply`,
-  `assert_turn_finished`). Guide with a worked example: docs/testing.md.
+  `assert_turn_finished`). `start_fake_llm` puts RubyLLM's Ollama api base
+  back after each test. Guide with a worked example: docs/testing.md.
 - Per-session usage surface: `GET /v1/sessions/:id/usage` and a dev UI panel
   report tokens and cost summed from the per-attempt ledger — the same rows
   the budgets enforce, so retries count and compaction never shrinks them.
 - Inbound attachments: multipart `files` on the HTTP endpoints, a file picker
   in the dev UI, and Slack file shares (`files:read` scope) become RubyLLM
   attachments on the user message, stored via ActiveStorage so they survive
-  restarts and replays. Caps: `config.max_attachment_bytes` (default 10 MB)
-  and `config.attachment_content_types` (allow list, `image/*` globs),
-  checked before a byte is stored. Standalone sets ActiveStorage up at boot
+  restarts and replays. Caps: `config.max_attachment_bytes` (default 10 MB),
+  `config.attachment_content_types` (allow list, `image/*` globs) and
+  `config.max_attachments_per_message` (default 10), all checked before a byte
+  is stored; a rejected request keeps none of its files. Slack downloads stop
+  at the size cap even when Slack sends no size, the bot token is only sent to
+  Slack's hosts, and a thread reply that carries files is held as a message
+  rather than read as an answer. Standalone sets ActiveStorage up at boot
   (Disk service under storage/files); mounted apps run
   `bin/rails active_storage:install` once.
 - Slack approvals are Block Kit cards: the tool's label and preview with
@@ -65,8 +70,10 @@ after the API has held still through early-adopter feedback.
 - Standalone mode now owns its Solid Queue worker config: turn concurrency is
   set by `XENO_TURN_CONCURRENCY` (default 10, was Solid Queue's silent 3), the
   SQLite pool is sized to match, and an app-owned `config/queue.yml` or
-  `SOLID_QUEUE_CONFIG` still wins. Fiber workers are documented as the opt-in
-  high fan-out mode in docs/configuration.md.
+  `SOLID_QUEUE_CONFIG` still wins. A value below 1 becomes 1 and one that is
+  not a number falls back to 10, each with a boot warning, and the generated
+  config is referenced by absolute path. Fiber workers are documented as the
+  opt-in high fan-out mode in docs/configuration.md.
 - Message rows keep the provider's own reasoning payload (`raw_reasoning`), so a
   transcript replayed to a provider that round-trips reasoning carries it back
   intact.
@@ -117,6 +124,10 @@ after the API has held still through early-adopter feedback.
 
 ### Fixed
 
+- The dev UI shows message content as text. It used `simple_format`, which
+  keeps tags such as `<img>` and `<a>`, so a tool result could load a remote
+  image or show a link the moment the page opened. The page also loads tool
+  calls and attachments in one query each instead of one per message.
 - Parking is one commit. The turn and session waits, `session.waiting`, the turn
   staged for queued messages and a record that the channel's input request is
   owed now commit together, so a crash can no longer leave a waiting session

@@ -17,6 +17,7 @@ class AttachmentsTest < ActionDispatch::IntegrationTest
   teardown do
     Xeno.config.authenticate = nil
     Xeno.config.max_attachment_bytes = 10 * 1024 * 1024
+    Xeno.config.max_attachments_per_message = 10
   end
 
   AUTH = { "Authorization" => "Bearer test-key" }.freeze
@@ -64,6 +65,40 @@ class AttachmentsTest < ActionDispatch::IntegrationTest
     assert_match(/too large/, JSON.parse(response.body)["error"])
     assert_equal blob_count, ActiveStorage::Blob.count
     assert_nil Xeno::Session.find_by(channel: "http", status: "running")
+  end
+
+  test "a rejected create keeps no uploaded bytes, whichever check rejects it" do
+    start_fake_llm
+    post "/agent/v1/sessions", params: { message: "one", continuation_token: "http:taken" }, as: :json, headers: AUTH
+    assert_response :created
+    blob_count = ActiveStorage::Blob.count
+
+    post "/agent/v1/sessions",
+      params: { message: "hi", continuation_token: "slack:C1:1.1", files: [ png_upload ] }, headers: AUTH
+    assert_response :unprocessable_entity, "a bad token namespace"
+
+    post "/agent/v1/sessions",
+      params: { message: "hi", continuation_token: "http:taken", files: [ png_upload ] }, headers: AUTH
+    assert_response :conflict, "a token another session holds"
+
+    Xeno.config.max_attachment_bytes = 12
+    post "/agent/v1/sessions",
+      params: { message: "hi", files: [ png_upload(content: "small"), png_upload(content: "0123456789abcdef") ] },
+      headers: AUTH
+    assert_response :unprocessable_entity, "a later file over the cap"
+
+    assert_equal blob_count, ActiveStorage::Blob.count
+  end
+
+  test "a message may carry at most max_attachments_per_message files" do
+    Xeno.config.max_attachments_per_message = 2
+    blob_count = ActiveStorage::Blob.count
+
+    post "/agent/v1/sessions", params: { message: "hi", files: Array.new(3) { png_upload } }, headers: AUTH
+
+    assert_response :unprocessable_entity
+    assert_match(/too many files \(3; limit 2 per message\)/, JSON.parse(response.body)["error"])
+    assert_equal blob_count, ActiveStorage::Blob.count
   end
 
   test "the type allow list rejects unexpected content types" do

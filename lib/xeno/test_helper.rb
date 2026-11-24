@@ -34,9 +34,11 @@ module Xeno
   # docs/testing.md.
   module TestHelper
     # Boots a Xeno::FakeLLM scripted by the block, points RubyLLM's Ollama api base at it, and
-    # stops it after the test. Returns the fake (see #requests for what the model was sent).
+    # stops it after the test, putting the api base back the way the test found it. Returns the
+    # fake (see #requests for what the model was sent).
     def start_fake_llm(&script)
       fake = Xeno::FakeLLM.new(&script).start
+      @xeno_ollama_api_base = RubyLLM.config.ollama_api_base unless @xeno_fake_llms
       (@xeno_fake_llms ||= []) << fake
       RubyLLM.configure { |c| c.ollama_api_base = fake.url }
       fake
@@ -71,8 +73,11 @@ module Xeno
     end
 
     def after_teardown # :nodoc:
-      @xeno_fake_llms&.each(&:stop)
-      @xeno_fake_llms = nil
+      if @xeno_fake_llms
+        @xeno_fake_llms.each(&:stop)
+        RubyLLM.configure { |c| c.ollama_api_base = @xeno_ollama_api_base }
+        @xeno_fake_llms = nil
+      end
       super
     end
   end

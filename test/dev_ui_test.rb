@@ -93,6 +93,32 @@ class DevUiTest < ActionDispatch::IntegrationTest
     assert_equal "pending_approval", action.reload.status
   end
 
+  test "message content renders escaped, and the page loads tool calls without a query per message" do
+    start_fake_llm do |body|
+      if FakeLLM.tool_result_count(body) >= 3
+        FakeLLM.text("done <a href=\"http://example.test/phish\">click</a>")
+      else
+        FakeLLM.tool_call("get_weather", { city: "<img src=\"http://example.test/beacon\">" },
+                          id: "call_devui_html_#{FakeLLM.tool_result_count(body)}")
+      end
+    end
+    perform_enqueued_jobs do
+      post "/agent/dev/sessions", params: { message: "weather please" }
+    end
+    session = Xeno::Session.order(:id).last
+
+    queries = []
+    counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("ruby_llm_tool_calls") }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+      get "/agent/dev/sessions/#{session.id}"
+    end
+    assert_response :success
+    assert_no_match(/<img src=/, response.body, "a tool result's HTML is text, not markup")
+    assert_no_match(%r{<a href="http://example.test/phish"}, response.body)
+    assert_match(/&lt;a href=/, response.body)
+    assert_equal 1, queries.size, "tool calls load in one query for the whole page"
+  end
+
   test "question actions render an answer box" do
     start_fake_llm do |body|
       if FakeLLM.tool_result?(body)

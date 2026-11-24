@@ -18,7 +18,7 @@
             <% end %>
           <% end %>
           <% if message.content.present? %>
-            <div class="content"><%= simple_format(message.content) %></div>
+            <div class="content"><%= message.content %></div>
           <% end %>
           <% if message.respond_to?(:attachments) && message.attachments.attached? %>
             <div class="attachments">

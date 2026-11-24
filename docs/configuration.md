@@ -45,9 +45,13 @@ Per-agent override in `agent.rb`: `limits input_tokens:, output_tokens:`
 |---|---|---|
 | `max_attachment_bytes` | `10.megabytes` | Per-file size cap on inbound attachments. `nil`: unlimited. |
 | `attachment_content_types` | images, pdf, text, audio | Allow list of MIME types (`"image/*"` prefix globs work). `nil`: any type. |
+| `max_attachments_per_message` | `10` | How many files one message may carry. `nil`: no limit. |
 
-Both caps are checked before a byte is stored — for Slack shares, against Slack's
-metadata before the download too.
+The caps are checked before a byte is stored, and a rejected HTTP request keeps none of
+its files. Slack shares are checked against Slack's metadata before the download and
+against the bytes while they stream in, so a missing or understated size never buffers
+more than the cap; extra files past the count are skipped, and so is a file hosted
+anywhere but Slack (the bot token is sent to Slack's own hosts only).
 
 ## HTTP and streaming
 
@@ -73,7 +77,7 @@ visible and tunable instead of Solid Queue's silent default of 3 threads:
 
 | Env var | Default | Meaning |
 |---|---|---|
-| `XENO_TURN_CONCURRENCY` | `10` | How many turns run at once (Solid Queue worker threads). |
+| `XENO_TURN_CONCURRENCY` | `10` | How many turns run at once (Solid Queue worker threads). A value that is not a whole number falls back to 10 and one below 1 becomes 1, each with a warning at boot. |
 | `RAILS_MAX_THREADS` | `5` | Puma web threads. |
 
 The SQLite connection pool is sized to match automatically: two connections per
