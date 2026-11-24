@@ -23,9 +23,11 @@ end
 - `description` is **required** and model-facing: `connection_search` matches against it, so
   write it in the words the model would search for.
 - `transport :http, url:` speaks Streamable HTTP (options: `timeout:`, the seconds to wait
-  for each response, default 30, and `open_timeout:`, the seconds to connect, default 10);
-  `transport :stdio, command: [...]` spawns the server as a child of this process (options:
-  `env:`, `inherit_env:`, `read_timeout:`, default 30 seconds).
+  for each response, default 30, and `open_timeout:`, the seconds to open each TCP
+  connection, default 10); `transport :stdio, command: [...]` spawns the server as a child of
+  this process (options: `env:`, `inherit_env:`, `read_timeout:`, default 30 seconds). Both
+  take `connect_timeout:`, the seconds the whole connect may take, handshake included
+  (default 30).
   The child does not inherit this process's environment: it gets `HOME`, `LOGNAME`, `PATH`,
   `SHELL`, `TERM`, `USER`, `GEM_HOME` and `GEM_PATH`, plus whatever `env:` sets. Pass a
   token or proxy setting the server needs through `env:`, or set `inherit_env: true` to
@@ -124,8 +126,9 @@ land.
 Nothing about a connection is serialized into session state. The client lives per process and
 connects on first use; a parked session holds no connection at all, and a resume in a fresh
 process re-discovers and reconnects on its own. `:stdio` children die with the process —
-parking or killing a worker orphans nothing — and a connection attempt that fails, a hung
-handshake included, closes the child it started.
+parking or killing a worker orphans nothing — and a connection attempt that fails closes the
+child it started. A hung handshake fails after `connect_timeout`, though the SDK's handshake
+asks twice.
 
 The park → crash → resume arc holds for connection calls exactly as for authored tools: the
 approval is a database row, and `tools/call` runs in whichever process resumes the turn. A
@@ -145,7 +148,8 @@ A call that may have reached the server is never sent again, since that could ru
 When it times out, or the connection breaks before the answer arrives (an HTTP 5xx, or an
 answer the client cannot read, counts the same), the call ends `interrupted`, as a call cut
 off by a crash does: the model reads that it did not finish, may have partly run or still be
-running, and to check before repeating it.
+running, and to check before repeating it. A stdio server left that way is closed, so the
+next call starts a fresh one instead of waiting behind the call it may still be running.
 
 Each connection connects on its own, so a slow server never holds up another connection's
 discovery or calls. A connection that fails to connect or to list its tools is unavailable

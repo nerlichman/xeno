@@ -171,6 +171,44 @@ class ConnectionPoolTest < ActiveSupport::TestCase
     assert_equal [ "slow 0", "slow 0" ], calls
   end
 
+  test "a stdio call that timed out closes its server: the next call gets a fresh one" do
+    connection = slow
+    first = connection.call_tool("slow", { "seconds" => 0 })
+    assert_raises(Xeno::OutcomeUnknown) { connection.call_tool("slow", { "seconds" => 3 }) }
+
+    answer, cost = timed { connection.call_tool("slow", { "seconds" => 0 }) }
+    assert_match(/\Aslept 0 in \d+\z/, answer, "it answered instead of waiting behind the hung call")
+    refute_equal first, answer, "from a fresh child"
+    assert_operator cost, :<, 1.0
+    assert_equal 1, children, "the timed-out child was closed"
+  end
+
+  test "a hung server's connect fails within connect_timeout, though the handshake asks twice" do
+    mark = @mark
+    stdio = Xeno::Connection.new(:hung) do
+      description "A server that never answers"
+      transport :stdio, command: [ RbConfig.ruby, HUNG, mark ], read_timeout: 5, connect_timeout: 1
+    end
+    listener = TCPServer.new("127.0.0.1", 0)
+    held = []
+    acceptor = Thread.new { loop { held << listener.accept } }
+    http = Xeno::Connection.new(:mute) do
+      description "An HTTP server that accepts and never answers"
+      transport :http, url: "http://127.0.0.1:#{listener.addr[1]}/", timeout: 5, connect_timeout: 1
+    end
+
+    [ stdio, http ].each do |connection|
+      error, cost = timed { assert_raises(MCP::Client::RequestHandlerError) { connection.tools } }
+      assert_operator cost, :<, 1.6, "#{connection.name}: one connect_timeout, not two read timeouts"
+      assert_match(/Timed out connecting after 1 seconds/, error.message)
+    end
+    assert_equal 0, children
+  ensure
+    acceptor&.kill
+    held&.each(&:close)
+    listener&.close
+  end
+
   # Runs one turn whose model calls +tool+ once through connection_call.
   def run_call(connection, tool, arguments)
     start_fake_llm do |body|

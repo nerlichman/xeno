@@ -25,12 +25,15 @@ after the API has held still through early-adopter feedback.
   started; and a connection that fails to connect or list its tools is
   reported unavailable at once for 30 seconds instead of costing a timeout per
   search. `transport :http` takes `timeout:` (default 30 seconds per response)
-  and `open_timeout:` (default 10). A call that never reached the server (a
+  and `open_timeout:` (default 10), and both transports take `connect_timeout:`
+  (default 30), which bounds the whole connect, though the SDK's handshake asks
+  the server twice. A call that never reached the server (a
   stdio child that had died, a connection that would not open) retries once on
   a fresh connection. A call that may have reached it is never sent again: one
   that times out or breaks off before its answer arrives ends `interrupted`,
   as a call cut off by a crash does, and the model reads that it may have
-  partly run or still be running.
+  partly run or still be running. A stdio server left that way is closed, so
+  the next call starts a fresh one instead of waiting behind it.
   Guide: docs/connections.md.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.

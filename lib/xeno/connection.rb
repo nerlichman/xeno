@@ -2,6 +2,7 @@
 
 require "mcp"
 require "json_schemer"
+require "timeout"
 
 module Xeno
   # = Connections
@@ -89,12 +90,15 @@ module Xeno
     #   transport :stdio, command: ["npx", "-y", "@example/mcp-server"]
     #
     # +:http+ waits up to +timeout:+ seconds for each response (default 30) and +open_timeout:+
-    # seconds to connect (default 10).
+    # seconds to open each TCP connection (default 10).
     #
     # +:stdio+ spawns the command as a child of this process; it dies with the process, which is
     # exactly right — a parked session holds no connection. The child sees only the variables in
     # +env:+ plus a few basics such as PATH and HOME; +inherit_env: true+ hands it this process's
     # whole environment. +read_timeout:+ bounds each response (default 30 seconds).
+    #
+    # Either way +connect_timeout:+ bounds the whole connect, handshake included (default 30
+    # seconds).
     def transport(kind = nil, **options)
       unless kind.nil?
         @transport_kind = kind.to_sym
@@ -220,7 +224,7 @@ module Xeno
     # does not outlive the attempt.
     def build_client # :nodoc:
       transport = build_transport
-      MCP::Client.new(transport: transport).tap(&:connect)
+      MCP::Client.new(transport: transport).tap { |client| connect(client) }
     rescue StandardError => e
       begin
         transport&.close
@@ -256,12 +260,27 @@ module Xeno
       end
     end
 
+    # The SDK's handshake asks twice (a discovery probe, then initialize), each bounded by the read
+    # timeout; connect_timeout bounds the two together.
+    def connect(client)
+      seconds = @transport_options.fetch(:connect_timeout, 30)
+      Timeout.timeout(seconds) { client.connect }
+    rescue Timeout::Error => e
+      raise MCP::Client::RequestHandlerError.new("Timed out connecting after #{seconds} seconds",
+                                                 { method: "initialize" }, original_error: e)
+    end
+
     def send_call(bare_name, arguments, retry_stale:)
       client = Connections.pool.client(self)
       begin
         client.call_tool(name: bare_name, arguments: arguments)
       rescue MCP::Client::RequestHandlerError => e
-        raise Xeno::OutcomeUnknown, [ e.message, e.original_error&.message ].compact.join(": ") if reached_server?(e)
+        if reached_server?(e)
+          # A stdio server that never answered may still be busy with the call, and would make the
+          # next one wait behind it: the next call gets a fresh child instead.
+          Connections.pool.drop(name) if client.transport.is_a?(MCP::Client::Stdio)
+          raise Xeno::OutcomeUnknown, [ e.message, e.original_error&.message ].compact.join(": ")
+        end
         raise unless retry_stale
 
         Connections.pool.drop(name)
