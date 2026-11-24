@@ -63,6 +63,26 @@ class PackagingTest < ActiveSupport::TestCase
     end
   end
 
+  # Boots a standalone app in +dir+ in production, where it eager-loads, on its own SQLite file
+  # whatever database this suite runs on.
+  def boot_in_production(dir)
+    env = { "BUNDLE_GEMFILE" => File.join(ROOT, "Gemfile"), "XENO_SKIP_MODEL_REFRESH" => "1",
+            "RAILS_ENV" => "production", "DATABASE_URL" => nil, "XENO_DATABASE" => nil }
+    Open3.capture2e(env, RbConfig.ruby, "-rbundler/setup", "-I", File.join(ROOT, "lib"), "-e",
+                    'require "xeno/standalone"; Xeno.rails_app; puts "booted"', chdir: dir)
+  end
+
+  test "a standalone app boots in production" do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "agent"))
+      File.write(File.join(dir, "agent", "instructions.md"), "You are a test agent.\n")
+      output, status = boot_in_production(dir)
+
+      assert status.success?, output.lines.grep(/Error/).first(3).join
+      assert_includes output.lines(chomp: true), "booted"
+    end
+  end
+
   test "xeno info reads the app's .env, as xeno server does" do
     Dir.mktmpdir do |dir|
       app = File.join(dir, "demo_agent")
