@@ -55,15 +55,12 @@
                   <summary>arguments (the record of what you approve)</summary>
                   <pre><%= JSON.pretty_generate(action.input || {}) %></pre>
                 </details>
-                <%= form_with url: dev_session_input_path(@session), method: :post, local: true, class: "inline" do |f| %>
-                  <%= f.hidden_field :action_id, value: action.id %>
-                  <%= f.hidden_field :decision, value: "approve" %>
-                  <%= f.submit "Approve" %>
-                <% end %>
-                <%= form_with url: dev_session_input_path(@session), method: :post, local: true, class: "inline" do |f| %>
-                  <%= f.hidden_field :action_id, value: action.id %>
-                  <%= f.hidden_field :decision, value: "deny" %>
-                  <%= f.submit "Deny", class: "deny" %>
+                <% Xeno::Inputs::APPROVAL_OPTIONS.each do |option| %>
+                  <%= form_with url: dev_session_input_path(@session), method: :post, local: true, class: "inline" do |f| %>
+                    <%= f.hidden_field :action_id, value: action.id %>
+                    <%= f.hidden_field :decision, value: option[:id] %>
+                    <%= f.submit option[:label], class: ("deny" if option[:decision] == "denied") %>
+                  <% end %>
                 <% end %>
               <% end %>
             </div>

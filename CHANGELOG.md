@@ -176,7 +176,10 @@ after the API has held still through early-adopter feedback.
   as answers, with a longer list: `approved`, `yes`, `y`, `ok` and 👍
   approved, and `denied`, `no`, `n`, `reject`, `rejected` and 👎 denied. Those
   are ordinary messages now, so a reply such as "ok" from the requester
-  withdraws the approval instead of approving it.
+  withdraws the approval instead of approving it. The Slack card's buttons, its
+  text fallback (now "reply *Approve* (1) or *Deny* (2)") and the dev UI's
+  buttons take their labels and order from the same options the text answers
+  match, so what they show is always an answer.
 - Event and response fields for the above: `message.received` carries
   `joined: true` (with `turn_id`) for a message that joined the active turn
   and keeps `queued: true` for one that waits; its old `steer` field is gone,

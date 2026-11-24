@@ -97,6 +97,32 @@ class DevUiTest < ActionDispatch::IntegrationTest
     assert_equal "after: never mind", session.chat.messages_association.order(:id).last.content
   end
 
+  test "the approval buttons show the approval options, and each label answers as a reply" do
+    options = [ { id: "approve", label: "Run it", decision: "approved" }, { id: "deny", label: "Skip", decision: "denied" } ]
+    stub_const(Xeno::Inputs, :APPROVAL_OPTIONS, options) do
+      start_fake_llm do |body|
+        if FakeLLM.tool_result_in_current_turn?(body)
+          FakeLLM.text("charged!")
+        else
+          FakeLLM.tool_call("charge_card", { amount_cents: 100 }, id: "call_devui_labels")
+        end
+      end
+      perform_enqueued_jobs { post "/agent/dev/sessions", params: { message: "charge me please" } }
+      session = Xeno::Session.order(:id).last
+
+      get "/agent/dev/sessions/#{session.id}"
+      buttons = css_select("form.inline").select { |form| form.at_css("input[name=decision]") }.map do |form|
+        [ form.at_css("input[type=submit]")["value"], form.at_css("input[name=decision]")["value"] ]
+      end
+      assert_equal [ [ "Run it", "approve" ], [ "Skip", "deny" ] ], buttons
+      assert_equal %w[approved denied], buttons.map { |label, _id| Xeno::Inputs.match_decision(label) },
+        "what each button shows is accepted as a text answer"
+
+      perform_enqueued_jobs { post "/agent/dev/sessions/#{session.id}/messages", params: { message: "Run it" } }
+      assert_equal "completed", session.turns.sole.actions.sole.status
+    end
+  end
+
   test "the live event list listens to every event in the vocabulary" do
     start_fake_llm
     perform_enqueued_jobs { post "/agent/dev/sessions", params: { message: "hi" } }

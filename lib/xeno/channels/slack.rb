@@ -7,10 +7,10 @@ module Xeno
   module Channels
     # The Slack channel: Events API webhook with constant-time signature verification, thread-scoped
     # sessions (continuation token = "slack:<channel>:<thread_ts>"), and approvals in the thread —
-    # Block Kit cards with Approve/Deny buttons, with the plain-text protocol (reply "approve" or
-    # "deny") as the always-available fallback. Interactivity posts arrive on the same endpoint as
-    # events, signature-verified the same way. Mentions and DMs start sessions; thread replies
-    # continue them. Post-then-edit streaming is opt-in (stream_replies).
+    # Block Kit cards with Approve/Deny buttons, with the plain-text protocol (reply with an
+    # option's label or number) as the always-available fallback. Interactivity posts arrive on
+    # the same endpoint as events, signature-verified the same way. Mentions and DMs start
+    # sessions; thread replies continue them. Post-then-edit streaming is opt-in (stream_replies).
     class Slack
       SIGNATURE_VERSION = "v0".freeze
       TIMESTAMP_TOLERANCE = 300 # seconds; replayed webhooks are rejected
@@ -18,6 +18,9 @@ module Xeno
       APPROVE_ACTION_ID = "xeno_approve".freeze
       DENY_ACTION_ID = "xeno_deny".freeze
       ANSWER_ACTION_ID = "xeno_answer".freeze
+
+      # The action id and style of each approval option's button, by the decision it records.
+      APPROVAL_BUTTONS = { "approved" => [ APPROVE_ACTION_ID, "primary" ], "denied" => [ DENY_ACTION_ID, "danger" ] }.freeze
 
       def initialize(&block)
         @api_base = "https://slack.com/api"
@@ -124,7 +127,7 @@ module Xeno
             choices = Array(action.input&.dig("choices"))
             choices.any? ? "❓ #{question} (#{choices.join(' / ')})" : "❓ #{question}"
           else
-            prompt = "⏸ Approval needed: #{code_span("#{action.tool_name}(#{action.input.to_json})")} — reply *approve* or *deny*."
+            prompt = "⏸ Approval needed: #{code_span("#{action.tool_name}(#{action.input.to_json})")} — reply #{approval_replies}."
             [ prompt, ToolCard.for(action.tool_name, action.input).scope ].compact.join(" ")
           end
         end
@@ -154,14 +157,19 @@ module Xeno
         blocks << {
           type: "actions",
           block_id: "xeno_input_#{action.id}",
-          elements: [
-            { type: "button", style: "primary", action_id: APPROVE_ACTION_ID,
-              value: action.id.to_s, text: { type: "plain_text", text: "Approve" } },
-            { type: "button", style: "danger", action_id: DENY_ACTION_ID,
-              value: action.id.to_s, text: { type: "plain_text", text: "Deny" } }
-          ]
+          elements: Inputs::APPROVAL_OPTIONS.map do |option|
+            action_id, style = APPROVAL_BUTTONS.fetch(option[:decision])
+            { type: "button", style: style, action_id: action_id,
+              value: action.id.to_s, text: { type: "plain_text", text: option[:label] } }
+          end
         }
         blocks
+      end
+
+      # What a thread reply may say to answer an approval: each option's label and its number.
+      def approval_replies
+        Inputs::APPROVAL_OPTIONS.each.with_index(1)
+                                .map { |option, number| "*#{option[:label]}* (#{number})" }.join(" or ")
       end
 
       # One question card: the question with a button per choice (value carries "action|index" —

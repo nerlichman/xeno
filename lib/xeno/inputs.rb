@@ -11,7 +11,8 @@ module Xeno
   # Questions take any answer.
   module Inputs # :nodoc:
     # What an approval offers, in the order its card shows them: the id a structured answer names,
-    # the label on the button, and the decision it records.
+    # the label on the button, and the decision it records. The Slack card, its text fallback and
+    # the dev UI show these labels and numbers, and a text answer matches them.
     APPROVAL_OPTIONS = [
       { id: "approve", label: "Approve", decision: "approved" },
       { id: "deny", label: "Deny", decision: "denied" }

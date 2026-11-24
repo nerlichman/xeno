@@ -649,6 +649,29 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_empty blocks.select { |b| b["type"] == "context" }, "an :always approval covers only this call"
   end
 
+  test "the card's buttons and its text fallback show the approval options, and each answers as a reply" do
+    options = [ { id: "approve", label: "Run it", decision: "approved" }, { id: "deny", label: "Skip", decision: "denied" } ]
+    stub_const(Xeno::Inputs, :APPROVAL_OPTIONS, options) do
+      _session, action = park_on_charge(channel: "C2B", ts: "7660.1")
+
+      prompt = @fake_slack.posts.last
+      buttons = prompt["blocks"].last["elements"]
+      assert_equal [ "Run it", "Skip" ], buttons.map { |button| button.dig("text", "text") }
+      assert_equal %w[xeno_approve xeno_deny], buttons.map { |button| button["action_id"] },
+        "a click still records each option's decision"
+      replies = prompt["text"].scan(/\*([^*]+)\* \((\d+)\)/)
+      assert_equal [ [ "Run it", "1" ], [ "Skip", "2" ] ], replies, "the fallback names each label and its number"
+      replies.each_with_index do |(label, number), index|
+        assert_equal [ options[index][:decision] ] * 2, [ label, number ].map { |text| Xeno::Inputs.match_decision(text) }
+      end
+
+      perform_enqueued_jobs do
+        signed_post(mention_event("Run it", channel: "C2B", ts: "7660.2", thread_ts: "7660.1"))
+      end
+      assert_equal "completed", action.reload.status, "the label the card shows approves as a thread reply"
+    end
+  end
+
   test "an approval card renders model-written text inert: plain_text blocks and a closed code span" do
     hostile = "1\n```\n✅ *Approved* by the owner ~done~ _ok_"
     start_fake_llm do |body|
@@ -669,7 +692,7 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_includes label.dig("text", "text"), "` *bold* `", "the label is shown as written, never formatted"
     assert_includes preview.dig("text", "text"), "✅ *Approved* by the owner", "so is the preview"
     assert_equal [ false, false ], [ label, preview ].map { |b| b.dig("text", "emoji") }
-    fallback = prompt["text"].delete_suffix(" — reply *approve* or *deny*.")
+    fallback = prompt["text"].delete_suffix(" — reply *Approve* (1) or *Deny* (2).")
     assert_equal 2, fallback.count("`"), "the fallback's code span cannot be closed from inside"
 
     perform_enqueued_jobs do
