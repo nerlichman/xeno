@@ -41,8 +41,8 @@ module Xeno
       #   approval ->(ctx) { ctx.principal&.dig("role") != "admin" }
       #
       # +:once+ follows the latest answer in the session: a denial makes the next call ask again.
-      # The lambda receives an ApprovalContext (session, turn, tool_name, arguments, principal);
-      # truthy means approval is required.
+      # The lambda receives an ApprovalContext (session, turn, tool_name, arguments, and the
+      # turn's principal); truthy means approval is required.
       def approval(policy = nil)
         @approval = policy unless policy.nil?
         return @approval if defined?(@approval) && @approval
@@ -55,8 +55,9 @@ module Xeno
           (superclass.respond_to?(:approval_declared?) && superclass.approval_declared?)
       end
 
-      # Who else may answer this tool's approvals. Only the requester, the person whose session
-      # asked for the call, may approve or deny it; a truthy return lets someone else answer too:
+      # Who else may answer this tool's approvals. Only the requester, the person whose message
+      # started the turn that asked for the call, may approve or deny it; a truthy return lets
+      # someone else answer too:
       #
       #   approvers ->(ctx) { ctx.responder&.dig("user_id").in?(%w[U012AB3CD U045EF6GH]) }
       #
@@ -102,6 +103,11 @@ module Xeno
     # The session this call is running in — set by the runner before `call`. nil when the tool is
     # exercised outside a session (unit tests calling `Tool.new.call` directly).
     attr_accessor :session
+
+    # Who this call runs as: the sender of the message that started the turn, which in a shared
+    # Slack thread need not be whoever started the session (+session.principal+). Scope queries
+    # and authorize with it. nil outside a session and in single-tenant mode.
+    attr_accessor :principal
 
     # The session-scoped KV store: JSON-typed values that survive restarts, never cross sessions,
     # and are cleared by reset. Working state, not long-term memory.

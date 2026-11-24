@@ -6,8 +6,9 @@ module Xeno
   # resume job enqueues. A parked session holds no process — this is the only way back in.
   #
   # Approvals answer to one rule on every door (Slack, HTTP, the dev UI): the +principal+ answering
-  # must be the requester, unless the tool's or connection's +approvers+ policy lets them. A
-  # session without a principal (single-tenant mode) skips the check. Questions take any answer.
+  # must be the requester, the principal of the turn that asked, unless the tool's or connection's
+  # +approvers+ policy lets them. A turn without a principal (single-tenant mode) skips the check.
+  # Questions take any answer.
   module Inputs # :nodoc:
     module_function
 
@@ -44,7 +45,7 @@ module Xeno
       end
     end
 
-    # Whether +principal+ may answer +action+: the requester always may, a session without a
+    # Whether +principal+ may answer +action+: the requester always may, a turn without a
     # principal lets anyone, and otherwise the approvers policy decides.
     def permitted?(action, principal, definition: Xeno.definition)
       requester = action.requester

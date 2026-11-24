@@ -10,6 +10,9 @@ module Xeno
   # 3. Fencing token: every write is conditioned on claim_token = mine,
   #    so a reaped zombie affects zero rows.
   # 4. Max attempts: poison turns fail instead of retrying forever.
+  #
+  # A turn runs as its +principal+: whoever sent the message that started it. Its tools and
+  # approval policies see that principal, and only that principal answers its approvals.
   class Turn < ApplicationRecord
     enum :status, %w[pending running waiting completed failed cancelled].index_with(&:itself), validate: true
     enum :kind, %w[message compaction].index_with(&:itself), prefix: true, validate: true
@@ -22,12 +25,12 @@ module Xeno
     # Appends the next turn with a race-safely assigned sequence. The INSERT runs in its own
     # savepoint because stage_turn! calls this inside a transaction, and on Postgres a failed INSERT
     # would otherwise abort the whole transaction.
-    def self.append!(session, user_message:, transcript_deferred: false, kind: "message")
+    def self.append!(session, user_message:, principal: nil, transcript_deferred: false, kind: "message")
       attempts = 0
       begin
         sequence = (where(session_id: session.id).maximum(:sequence) || 0) + 1
         transaction(requires_new: true) do
-          create!(session: session, sequence: sequence, user_message: user_message,
+          create!(session: session, sequence: sequence, user_message: user_message, principal: principal,
                   transcript_deferred: transcript_deferred, kind: kind)
         end
       rescue ActiveRecord::RecordNotUnique

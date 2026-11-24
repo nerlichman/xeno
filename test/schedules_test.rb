@@ -53,6 +53,7 @@ class SchedulesTest < ActiveSupport::TestCase
     session = Xeno::Session.order(:id).last
     assert_equal "schedule", session.channel
     assert_equal({ "type" => "app", "schedule" => "weekly_recap" }, session.principal)
+    assert_equal session.principal, session.turns.sole.principal, "the run's turn runs as the app"
     assert_equal "completed", session.turns.sole.status
     assert_equal "recap: all good", session.chat.messages_association.order(:id).last.content
     assert_match(/Summarize the week/, session.turns.sole.user_message["contents"].first)

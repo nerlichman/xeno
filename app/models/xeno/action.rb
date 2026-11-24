@@ -28,10 +28,9 @@ module Xeno
       end
     end
 
-    # The principal whose turn asked for this call. Turns carry no principal of their own yet,
-    # so this is the session's.
+    # The principal whose turn asked for this call.
     def requester
-      turn.session.principal
+      turn.principal
     end
   end
 end

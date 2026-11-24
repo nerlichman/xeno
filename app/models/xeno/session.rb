@@ -39,7 +39,7 @@ module Xeno
           continuation_token: continuation_token
         )
         session.emit("session.started", { agent: definition.name, channel: channel })
-        session.stage_turn!(message, definition: definition)
+        session.stage_turn!(message, principal: principal, definition: definition)
         session
       end
     end
@@ -52,13 +52,14 @@ module Xeno
     end
 
     # Stages the next turn for one or more messages: persists each user message, refreshes
-    # instructions, and appends the turn row. Runs in the caller's process so TurnJob replays never
-    # double-add the user message.
+    # instructions, and appends the turn row, which runs as +principal+, the messages' sender.
+    # Runs in the caller's process so TurnJob replays never double-add the user message.
     #
     # defer_transcript: the turn row carries the messages and the runner writes them at claim time.
     # Required whenever an earlier turn may still be mid-flight — appending user rows behind
     # unanswered tool calls would wedge every later generate.
-    def stage_turn!(messages, definition: Xeno.definition, emit_received: true, defer_transcript: false)
+    def stage_turn!(messages, principal: self.principal, definition: Xeno.definition, emit_received: true,
+                    defer_transcript: false)
       # Not Array(): a single attachment-carrying message is a Hash, which Array() would split
       # into pairs.
       contents = messages.is_a?(Array) ? messages : [ messages ]
@@ -71,7 +72,8 @@ module Xeno
           chat.with_instructions(definition.instructions_for(session: self))
           contents.each { |content| Attachments.append_user_message!(chat, content) }
         end
-        turn = Turn.append!(self, user_message: { contents: contents }, transcript_deferred: defer_transcript)
+        turn = Turn.append!(self, user_message: { contents: contents }, principal: principal,
+                                  transcript_deferred: defer_transcript)
         if emit_received
           contents.each { |content| emit("message.received", received_event_data(content, turn)) }
         end
@@ -80,56 +82,59 @@ module Xeno
       end
     end
 
-    # The channel entry point for follow-up messages. While a turn is active the message queues in
-    # pending_messages and folds into the next turn; a parked session drains immediately, so the
-    # message becomes a visible staged turn. An idle session stages and enqueues right away.
-    def receive_message!(content)
+    # The channel entry point for follow-up messages. +principal+ is who sent it (default: the
+    # session's own). While a turn is active the message queues in pending_messages and folds into
+    # a next turn; a parked session drains immediately, so the message becomes a visible staged
+    # turn. An idle session stages and enqueues right away.
+    def receive_message!(content, principal: self.principal)
       if turns.active.exists?
         transaction do
-          pending_messages.create!(payload: { "content" => content })
+          pending_messages.create!(payload: { "content" => content }, principal: principal)
           emit("message.received", received_event_data(content).merge(queued: true))
         end
         drain_pending_messages! if reload.waiting?
         nil
       else
-        turn = stage_turn!(content)
+        turn = stage_turn!(content, principal: principal)
         turn.enqueue!
         turn
       end
     end
 
-    # Folds every queued message into one next turn, called when a turn parks or ends and on
-    # messages to a parked session. Always defers the transcript: the drained turn may sit behind
-    # unanswered tool calls, so its user rows are written only at claim — turn order and transcript
-    # order can never diverge. Row locks make a racing drain fold each message exactly once.
+    # Folds the queued messages into next turns, one per run of messages from the same sender,
+    # each running as that sender. Called when a turn parks or ends and on messages to a parked
+    # session. Returns the first staged turn. Always defers the transcript: a drained turn may sit
+    # behind unanswered tool calls, so its user rows are written only at claim — turn order and
+    # transcript order can never diverge. Row locks make a racing drain fold each message exactly
+    # once.
     def drain_pending_messages!(definition: Xeno.definition)
-      turn = nil
+      staged = []
       transaction do
         queued = pending_messages.order(:id).lock.to_a
-        next if queued.empty?
-
-        contents = queued.map { |m| m.payload["content"] }
-        turn = stage_turn!(contents, definition: definition, emit_received: false, defer_transcript: true)
-        queued.each(&:destroy!)
+        queued.chunk_while { |a, b| Inputs.same_principal?(a.principal, b.principal) }.each do |run|
+          staged << stage_turn!(run.map { |m| m.payload["content"] }, principal: run.first.principal,
+                                definition: definition, emit_received: false, defer_transcript: true)
+          run.each(&:destroy!)
+        end
       end
-      turn
+      staged.first
     end
 
     # Steering (opt-in per message): stop what the agent is doing and make this message the next
     # turn. A parked or pending turn settles its dangling tool calls and cancels immediately; a
     # running turn cancels cooperatively at the next step boundary. If the cancel loses the race
     # with a completing turn, steering degrades to a normal follow-up — never an error.
-    def steer!(content, definition: Xeno.definition)
+    def steer!(content, principal: self.principal, definition: Xeno.definition)
       turn = turns.active.order(:sequence).first
 
       case turn&.status
       when nil # idle: steer degrades to a plain follow-up message
-        staged = stage_turn!(content, definition: definition)
+        staged = stage_turn!(content, principal: principal, definition: definition)
         staged.enqueue!
         staged
       when "running"
         transaction do
-          pending_messages.create!(payload: { "content" => content })
+          pending_messages.create!(payload: { "content" => content }, principal: principal)
           emit("message.received", received_event_data(content).merge(queued: true, steer: true))
         end
         chat.cancel # cooperative; the runner settles, cancels, and drains
@@ -142,7 +147,7 @@ module Xeno
           emit("turn.cancelled", { turn_id: turn.id, steer: true })
           update!(status: "running") if waiting?
         end
-        staged = stage_turn!(content, definition: definition)
+        staged = stage_turn!(content, principal: principal, definition: definition)
         staged.enqueue!
         staged
       end
@@ -154,7 +159,7 @@ module Xeno
     def stage_compaction_turn!(reason:, used: nil, limit: nil)
       transaction do
         request = { "reason" => reason, "used" => used, "limit" => limit }.compact
-        turn = Turn.append!(self, kind: "compaction", user_message: { "compaction" => request })
+        turn = Turn.append!(self, kind: "compaction", user_message: { "compaction" => request }, principal: principal)
         emit("compaction.requested", { "turn_id" => turn.id }.merge(request))
         emit("turn.started", { turn_id: turn.id, sequence: turn.sequence })
         turn

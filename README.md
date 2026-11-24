@@ -140,7 +140,7 @@ When the agent parks on an approval, a Block Kit card lands in the thread — th
 - any text answers a free-form question
 - unrelated replies are held as the next message, never treated as an answer
 
-Only the person who asked can answer an approval: in a thread, that is whoever started the session. Anyone else's click gets a short note only they see and leaves the card in place, and their **approve** or **deny** reply is held like any other message. To let others answer, give the tool or connection an `approvers` policy ([docs/connections.md](docs/connections.md#who-may-answer)). Questions take an answer from anyone in the thread.
+Anyone in a thread the agent owns may post, and each person's turns run as them. Only the person who asked can answer an approval: the one whose message started the turn that asked for the call. Anyone else's click gets a short note only they see and leaves the card in place, and their **approve** or **deny** reply is held like any other message. To let others answer, give the tool or connection an `approvers` policy ([docs/connections.md](docs/connections.md#who-may-answer)). Questions take an answer from anyone in the thread.
 
 Replies post at turn completion by default; `stream_replies true` in the channel block opts into post-then-edit streaming.
 
@@ -188,7 +188,8 @@ Standalone apps configure in `agent/agent.rb`; mounted apps use `config/initiali
 ```ruby
 Xeno.configure do |config|
   # Fail closed: every endpoint except health returns 401 until you set this.
-  # The truthy return value becomes the session principal.
+  # The truthy return value becomes the principal: the owner of the sessions
+  # it creates, and who the turns its messages start run as.
   config.authenticate = ->(request) do
     token = request.headers["Authorization"]&.delete_prefix("Bearer ")
     { "user" => "api" } if ActiveSupport::SecurityUtils.secure_compare(
@@ -205,7 +206,7 @@ Every knob is listed in [docs/configuration.md](docs/configuration.md).
 
 Development with no lambda configured stays usable on localhost; everywhere else the absence of a checker is a 401.
 
-The principal is also the ownership boundary: a session belongs to the principal stamped at creation, and every session-scoped endpoint returns 404 for any other principal. Approvals follow the same rule on every channel: only the session's principal answers them, unless an `approvers` policy lets someone else. See `docs/runtime.md` for the authorization rules.
+The principal is also the ownership boundary: a session belongs to the principal stamped at creation, and every session-scoped endpoint returns 404 for any other principal. A turn runs as the principal whose message started it: its tools see that principal (`principal` in a tool body), and on every channel only that principal answers the turn's approvals, unless an `approvers` policy lets someone else. Over HTTP that is always the session's owner; in a shared Slack thread it is whoever posted. See `docs/runtime.md` for the authorization rules.
 
 ### Model registry
 
@@ -228,7 +229,7 @@ Or bypass the registry per model with `model "the-id", provider: :openai, assume
 xeno runs tools inside your app on purpose:
 
 - There is no sandbox and no `bash` tool. The model's only execution surface is the tools you write.
-- That power cuts both ways: prompt injection reaches whatever your tools expose. Keep parameters narrow and typed, scope queries to the session's principal, authorize inside tools with your existing layer, and treat tool output fed back to the model as untrusted.
+- That power cuts both ways: prompt injection reaches whatever your tools expose. Keep parameters narrow and typed, scope queries to the principal the call runs as (`principal` in a tool), authorize inside tools with your existing layer, and treat tool output fed back to the model as untrusted.
 - Approvals are the guardrail. Gate anything irreversible or externally visible with `:always`. `:once` asks until someone approves, then lets later calls to the same tool run for the rest of the session, whatever their arguments; the approval card says so.
 - Webhooks verify signatures in constant time, HTTP auth fails closed, and dev routes never mount outside development.
 

@@ -306,12 +306,12 @@ module Xeno
     end
 
     # Connection calls carry the qualified name and the model-authored arguments — the same
-    # values the action row records.
+    # values the action row records. The principal is the turn's.
     def approval_context(action)
       ApprovalContext.new(
         session: session, turn: turn,
         tool_name: action.tool_name, arguments: action.input,
-        principal: session.principal
+        principal: turn.principal
       )
     end
 
@@ -393,6 +393,7 @@ module Xeno
               result = ActiveSupport::Notifications.instrument("xeno.action", turn_id: turn.id, tool: action.tool_name) do
                 tool = tool_class.new
                 tool.session = session
+                tool.principal = turn.principal
                 tool.definition = definition if tool.respond_to?(:definition=)
                 with_heartbeat { tool.call(tool_call: call, **arguments) }
               end

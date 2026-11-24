@@ -55,7 +55,11 @@ module Xeno
 
       content = attach_files(params.require(:message))
       steer = ActiveModel::Type::Boolean.new.cast(params[:steer])
-      turn = steer ? session.steer!(content) : session.receive_message!(content)
+      turn = if steer
+        session.steer!(content, principal: current_principal)
+      else
+        session.receive_message!(content, principal: current_principal)
+      end
       render json: { session_id: session.id, queued: turn.nil?, turn_id: turn&.id, steered: steer || nil }.compact,
              status: :accepted
     rescue Xeno::Error => e

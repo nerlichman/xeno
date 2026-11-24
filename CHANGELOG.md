@@ -27,6 +27,15 @@ after the API has held still through early-adopter feedback.
   the requester answer its approvals; the lambda sees the `responder` on the
   ApprovalContext. A principal it allows may also answer through
   `POST /v1/sessions/:id/inputs` on a session it does not own.
+- Turns run as their sender. Every inbound message records who sent it (the
+  authenticated principal over HTTP, the user and workspace on Slack, the dev
+  UI's principal, the app principal for schedules), and a turn runs as the
+  principal of the message that started it. Tools read it as `principal`,
+  approval lambdas as `ctx.principal`; `session.principal` stays the owner
+  that HTTP routes authorize against. In a shared Slack thread anyone may
+  post and each person's turns run as them. Messages queued behind a turn fold
+  into one next turn per run of messages from the same sender. Existing turns
+  and queued messages take their session's principal when migrating.
 - New event `connection.searched` (query + hits).
 - Slack thread continuity (opt-in): `thread_replies true` in the channel
   block lets bare replies continue a thread the agent owns, no repeated
@@ -123,7 +132,7 @@ after the API has held still through early-adopter feedback.
   when the answers to one park disagree, the denial wins. The Slack and dev UI
   approval cards now say that approving covers later calls, and
   docs/connections.md no longer says the opposite.
-- Only the requester may answer an approval: the principal of the session that
+- Only the requester may answer an approval: the principal of the turn that
   asked for the call, compared by user and workspace on Slack and as a whole
   principal elsewhere. The rule sits in `Xeno::Inputs`, so Slack buttons, Slack
   replies, the HTTP inputs endpoint and the dev UI all apply it; a refused

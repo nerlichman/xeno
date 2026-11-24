@@ -532,16 +532,16 @@ module Xeno
             if answer
               resolve_input(pending, "answered", principal, answer: answer)
             else
-              session.receive_message!(content) # held; the question stays pending
+              session.receive_message!(content, principal: principal) # held; the question stays pending
             end
           elsif (decision = text_decision(text))
             refused = resolve_input(pending, decision, principal) == :refused
-            session.receive_message!(content) if refused # held; the approval stays pending
+            session.receive_message!(content, principal: principal) if refused # held; the approval stays pending
           else
-            session.receive_message!(content) # held; the approval stays pending
+            session.receive_message!(content, principal: principal) # held; the approval stays pending
           end
         else
-          session.receive_message!(content)
+          session.receive_message!(content, principal: principal)
         end
       end
 

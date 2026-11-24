@@ -42,9 +42,9 @@ module Xeno
       session_record = Session.find(params[:id])
       content = message_with_files
       if ActiveModel::Type::Boolean.new.cast(params[:steer])
-        session_record.steer!(content)
+        session_record.steer!(content, principal: { "user" => "dev-ui" })
       else
-        session_record.receive_message!(content)
+        session_record.receive_message!(content, principal: { "user" => "dev-ui" })
       end
       redirect_to dev_session_path(session_record)
     end

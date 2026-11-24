@@ -677,6 +677,39 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     ENV.delete("CHARGE_LOG")
   end
 
+  test "anyone in the thread may post, and their turn runs as them: its approval is theirs to answer" do
+    charge_log = File.join(Dir.mktmpdir, "charges.txt")
+    ENV["CHARGE_LOG"] = charge_log
+    start_fake_llm do |body|
+      if FakeLLM.tool_result_in_current_turn?(body)
+        FakeLLM.text("charged")
+      elsif FakeLLM.last_user_content(body).to_s.include?("charge")
+        FakeLLM.tool_call("charge_card", { amount_cents: 900 }, id: "call_turn_sender_#{SecureRandom.hex(4)}")
+      else
+        FakeLLM.text("hi")
+      end
+    end
+    perform_enqueued_jobs { signed_post(mention_event("hello", channel: "C29", ts: "7900.1")) }
+    session = Xeno::Session.order(:id).last
+
+    perform_enqueued_jobs do
+      signed_post(mention_event("charge me $9", channel: "C29", ts: "7900.2", thread_ts: "7900.1", user: "U9"))
+    end
+    turn = session.turns.order(:sequence).last
+    assert_equal({ "type" => "slack", "user_id" => "U9", "team_id" => "T1", "channel_id" => "C29" }, turn.principal)
+    assert_equal "U7", session.reload.principal["user_id"], "the thread still belongs to whoever started it"
+    action = turn.actions.sole
+
+    perform_enqueued_jobs { signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U7")) }
+    assert_equal "pending_approval", action.reload.status, "the thread starter did not ask for this call"
+
+    perform_enqueued_jobs { signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U9")) }
+    assert_equal "U9", action.reload.resolved_by["user_id"]
+    assert_equal [ "charged 900" ], File.readlines(charge_log).map(&:strip)
+  ensure
+    ENV.delete("CHARGE_LOG")
+  end
+
   test "an approvers policy lets a named second user answer" do
     Xeno::Tools::ChargeCard.approvers(->(ctx) { ctx.responder["user_id"] == "U9" && ctx.principal["user_id"] == "U7" })
     session, action = park_on_charge(channel: "C28", ts: "7800.1")

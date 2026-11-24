@@ -17,7 +17,8 @@ how the durability machinery actually works. The README sells it; this explains 
   `failed` status and `session.failed` event are reserved (never produced today).
 - **Turn** (`xeno_turns`) — one user message (or several, when queued messages fold)
   and all work until the agent responds. One ActiveJob. Statuses:
-  `pending | running | waiting | completed | failed | cancelled`.
+  `pending | running | waiting | completed | failed | cancelled`. It runs as its
+  `principal`, the sender of the message that started it (see Authorization).
 - **Action** (`xeno_actions`) — one requested tool call: the durability checkpoint and
   the approval state. Statuses: `pending | pending_approval | approved | running |
   completed | failed | denied | interrupted`. `running` means its tool body started;
@@ -306,12 +307,21 @@ Authentication (the configured lambda) answers "who is this"; **ownership** answ
 - A lambda that returns bare `true` yields nil principals everywhere: **single-tenant
   mode**, every authenticated caller matches every session. Return a real identity to
   get per-principal isolation.
-- **Approvals** answer to the requester: `Xeno::Inputs` refuses an approval or denial
-  from anyone but the session's principal (`Xeno::ResponderRefused`; HTTP 403), whatever
-  the door. Slack compares the user and workspace ids; everything else compares the whole
-  principal, as ownership does. A tool's or connection's `approvers` lambda widens it, and a
-  principal it allows may use `inputs` on a session it does not own. A session with no
-  principal skips the check. Questions take any answer.
+- **Turns run as their sender.** Every inbound message records who sent it (HTTP: the
+  authenticated principal; Slack: the user, workspace and channel ids; the dev UI: its
+  own principal; schedules: the app principal), and a turn runs as the principal of the
+  message that started it. Tools read it as `principal`, approval and approvers lambdas
+  as `ctx.principal`. `session.principal` stays the owner and only decides who may act
+  on the session over HTTP. Over HTTP the two are the same principal; in a shared Slack
+  thread anyone may post, and each of their turns runs as them. Messages queued behind
+  a turn fold into one next turn per run of messages from the same sender.
+- **Approvals** answer to the requester, the principal of the turn that asked:
+  `Xeno::Inputs` refuses an approval or denial from anyone else
+  (`Xeno::ResponderRefused`; HTTP 403), whatever the door. Slack compares the user and
+  workspace ids; everything else compares the whole principal, as ownership does. A
+  tool's or connection's `approvers` lambda widens it, and a principal it allows may use
+  `inputs` on a session it does not own. A turn with no principal skips the check.
+  Questions take any answer.
 - Development with no lambda configured uses a fallback dev principal that matches
   everything — development only, and only via the fallback (a configured lambda is
   always enforced).
