@@ -6,8 +6,8 @@ module Xeno
 
     # agent/ is a Zeitwerk root namespaced under Xeno with per-slot submodules:
     # agent/tools/get_weather.rb defines Xeno::Tools::GetWeather. Non-constant files are xeno's to
-    # load: agent.rb is a config DSL, schedules/ holds markdown, channels/ is a DSL slot, lib/ is
-    # plain shared Ruby required by the author.
+    # load: agent.rb is a config DSL, schedules/ holds markdown, channels/ and connections/ are DSL
+    # slots, lib/ is plain shared Ruby required by the author.
     initializer "xeno.agent_autoload", before: :setup_main_autoloader do |app|
       agent_root = Xeno.agent_root
       if agent_root&.directory?
@@ -15,7 +15,7 @@ module Xeno
         autoloader.push_dir(agent_root, namespace: Xeno)
         autoloader.ignore(agent_root.join("agent.rb"))
         autoloader.ignore(agent_root.join("instructions.rb"))
-        %w[schedules channels hooks skills lib].each do |dir|
+        %w[schedules channels connections hooks skills lib].each do |dir|
           autoloader.ignore(agent_root.join(dir))
         end
       end

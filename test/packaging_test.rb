@@ -83,6 +83,19 @@ class PackagingTest < ActiveSupport::TestCase
     end
   end
 
+  test "an app with a connection boots in production" do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "agent", "connections"))
+      File.write(File.join(dir, "agent", "instructions.md"), "You are a test agent.\n")
+      FileUtils.cp(File.join(ROOT, "lib/generators/xeno/install/templates/connection.rb.example"),
+                   File.join(dir, "agent", "connections", "linear.rb"))
+      output, status = boot_in_production(dir)
+
+      assert status.success?, output.lines.grep(/Error/).first(3).join
+      assert_includes output.lines(chomp: true), "booted"
+    end
+  end
+
   test "xeno info reads the app's .env, as xeno server does" do
     Dir.mktmpdir do |dir|
       app = File.join(dir, "demo_agent")
