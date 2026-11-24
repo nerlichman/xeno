@@ -86,7 +86,7 @@ class SteeringTest < ActiveSupport::TestCase
     assert_equal "STEERED, as asked", agent_reply(session)
     received = session.events.where(event_type: "message.received").order(:index).last.data
     assert_equal({ "content" => "say STEERED", "turn_id" => turn.id, "joined" => true }, received)
-    refute session.events.exists?(event_type: "turn.cancelled")
+    assert_equal [ "completed" ], outcomes(session, "turn.settled"), "nothing was cancelled"
     assert_equal 0, session.pending_messages.count
   end
 
@@ -229,8 +229,9 @@ class SteeringTest < ActiveSupport::TestCase
     assert_equal "read 2 results and: forget the other one", agent_reply(session)
     assert fake.requests.all? { |r| FakeLLM.well_formed_tool_calls?(r) }
 
-    results = session.events.where(event_type: "action.result").order(:index).map(&:data)
-    assert_equal [ [ "completed", nil ], [ "denied", true ] ], results.map { |d| d.values_at("status", "withdrawn") }
+    assert_equal %w[completed withdrawn], outcomes(session, "call.settled")
+    settled = session.events.where(event_type: "interaction.settled").order(:index).map(&:data)
+    assert_equal [ [ "approved", ALICE ], [ "withdrawn", nil ] ], settled.map { |d| d.values_at("outcome", "responder") }
     assert session.events.where(event_type: "message.received").order(:index).last.data["joined"]
   end
 
@@ -265,8 +266,9 @@ class SteeringTest < ActiveSupport::TestCase
     assert_equal :completed, run_turn(turn, definition)
     assert_equal 1, Gated.runs
     assert_equal "read 2 results and: do both", agent_reply(session), "an answer is not a message"
-    results = session.events.where(event_type: "action.result").order(:index).map(&:data)
-    assert_equal [ [ "completed", nil ], [ "denied", nil ] ], results.map { |d| d.values_at("status", "withdrawn") }
+    assert_equal %w[completed denied], outcomes(session, "call.settled")
+    settled = session.events.where(event_type: "interaction.settled").order(:index).map(&:data)
+    assert_equal [ [ "approved", ALICE ], [ "denied", ALICE ] ], settled.map { |d| d.values_at("outcome", "responder") }
   end
 
   test "a parked question takes the requester's free text as its answer; a choice question it doesn't match is withdrawn" do
@@ -323,7 +325,7 @@ class SteeringTest < ActiveSupport::TestCase
     action = turn.actions.sole
     assert_equal "denied", action.status
     assert JSON.parse(action.output["content"])["withdrawn"]
-    refute session.events.exists?(event_type: "session.waiting"), "the turn never parked"
+    refute session.events.exists?(event_type: "turn.paused"), "the turn never parked"
     assert_equal "ok: actually, don't", agent_reply(session)
     assert fake.requests.all? { |r| FakeLLM.well_formed_tool_calls?(r) }
   end

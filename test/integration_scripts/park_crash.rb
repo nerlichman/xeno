@@ -3,7 +3,7 @@
 # A park that dies partway, made real: a Slack session's turn parks on the dummy's
 # charge_card approval, and the process SIGKILLs itself at one point of the park.
 #
-#   CRASH_AT=waiting_event:  inside the park, as session.waiting is about to be written
+#   CRASH_AT=waiting_event:  inside the park, as turn.paused is about to be written
 #   CRASH_AT=delivery:       after the park committed, as the Slack card is about to be posted
 #
 # ENV: FAKE_LLM_URL, FAKE_SLACK_URL, CRASH_AT, THREAD_TS
@@ -14,7 +14,7 @@ case ENV.fetch("CRASH_AT")
 when "waiting_event"
   Xeno::Event.singleton_class.prepend(Module.new do
     def append!(session, event_type, data = {})
-      Process.kill("KILL", Process.pid) if event_type == "session.waiting"
+      Process.kill("KILL", Process.pid) if event_type == "turn.paused"
       super
     end
   end)

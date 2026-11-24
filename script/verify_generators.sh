@@ -76,7 +76,7 @@ final = session.chat.messages_association.order(:id).last.content
 raise "unexpected final answer: #{final.inspect}" unless final == "It's sunny in Rome."
 
 events = session.events.order(:index).pluck(:event_type)
-%w[session.started message.received turn.started actions.requested action.result message.completed turn.completed].each do |t|
+%w[session.started message.received turn.started call.requested call.started call.settled message.completed turn.settled].each do |t|
   raise "missing event #{t} in #{events.inspect}" unless events.include?(t)
 end
 

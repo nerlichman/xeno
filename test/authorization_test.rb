@@ -48,7 +48,7 @@ class AuthorizationTest < ActionDispatch::IntegrationTest
 
   test "another principal cannot approve, cancel, reset, or stream a session" do
     session, _token = park_as_alice
-    action_id = session.events.find_by(event_type: "input.requested").data["action_id"]
+    action_id = session.events.find_by(event_type: "interaction.opened").data["action_id"]
 
     post "/agent/v1/sessions/#{session.id}/inputs",
       params: { action_id: action_id, decision: "approve" }, as: :json, headers: MALLORY
@@ -79,7 +79,7 @@ class AuthorizationTest < ActionDispatch::IntegrationTest
 
   test "the owning principal passes all the same checks" do
     session, _token = park_as_alice
-    action_id = session.events.find_by(event_type: "input.requested").data["action_id"]
+    action_id = session.events.find_by(event_type: "interaction.opened").data["action_id"]
 
     perform_enqueued_jobs do
       post "/agent/v1/sessions/#{session.id}/inputs",
@@ -91,7 +91,7 @@ class AuthorizationTest < ActionDispatch::IntegrationTest
 
   test "an approvers policy lets another principal answer through inputs, and opens nothing else" do
     session, _token = park_as_alice
-    action_id = session.events.find_by(event_type: "input.requested").data["action_id"]
+    action_id = session.events.find_by(event_type: "interaction.opened").data["action_id"]
     Xeno::Tools::ChargeCard.approvers(->(ctx) { ctx.responder == { "user" => "mallory" } })
 
     post "/agent/v1/sessions/#{session.id}/cancel", headers: MALLORY

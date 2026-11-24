@@ -238,8 +238,8 @@ module Xeno
     end
 
     # agent/hooks/*.rb — observe-only handlers (`Xeno.hook "type" do … end`). One file may declare
-    # several; they merge across files. Handlers for unknown event types get a warning (typos never
-    # fire).
+    # several; they merge across files. A handler for a name nothing emits (a typo, or an event
+    # since renamed) is a diagnostic and a logged warning when the agent loads: it would never fire.
     def discover_hooks
       dir = root.join("hooks")
       return unless dir.directory?
@@ -259,7 +259,10 @@ module Xeno
 
         captured.each do |event_type, handlers|
           unless event_type == "*" || Event::TYPES.include?(event_type)
-            warn_diag "hooks/#{file.basename}: #{event_type.inspect} is not in the event vocabulary (typo?) — it will never fire"
+            message = "hooks/#{file.basename}: #{event_type.inspect} is not in the event vocabulary, so nothing " \
+                      "emits it and it will never fire (a typo, or an event renamed in the CHANGELOG?)"
+            warn_diag message
+            Rails.logger.warn("xeno: #{message}")
           end
           (hooks[event_type] ||= []).concat(handlers)
         end

@@ -98,7 +98,7 @@ GET  /agent/v1/health
 
 A message to a parked session can answer it in words, on every channel: **approve** or **deny** settles the oldest open approval (from the person who asked, or someone its `approvers` policy allows), and a number, a label or free text answers a question. Any other message from the person who asked withdraws the open requests (see Slack below).
 
-Events are append-only rows with a per-session index. The stream endpoint serves Server-Sent Events (SSE) or NDJSON (`?format=ndjson`) and replays from any cursor (`?start_index=N`); the same table is your audit log.
+Events are append-only rows with a per-session index. Each turn, model call, tool call, approval or question, and compaction ends with one `*.settled` event carrying its `outcome` (`turn.settled`, `call.settled`, …); [docs/runtime.md](docs/runtime.md#events) lists them all. The stream endpoint serves Server-Sent Events (SSE) or NDJSON (`?format=ndjson`) and replays from any cursor (`?start_index=N`); the same table is your audit log.
 
 `GET /v1/sessions/:id/usage` reports the session's tokens and cost, summed from the per-attempt usage ledger — the same numbers the budgets enforce (retries count; compaction never shrinks them). The dev UI shows the same panel.
 

@@ -60,7 +60,7 @@ class GracefulShutdownTest < ActiveSupport::TestCase
     assert_equal "pending", turn.status, "the claim is handed back, not abandoned"
     assert_equal 0, turn.attempts, "an interrupt is not crash evidence"
     assert_empty Recorder.runs, "the tool batch after the probe never started"
-    refute turn.session.events.where(event_type: "turn.failed").exists?
+    refute_includes outcomes(turn.session, "turn.settled"), "failed"
 
     # The next worker: stopping is over, the turn resumes from its checkpoint.
     Xeno.config.stopping_check = -> { false }

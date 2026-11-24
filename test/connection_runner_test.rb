@@ -112,8 +112,11 @@ class ConnectionRunnerTest < ActiveSupport::TestCase
     assert_equal "billing__charge", action.tool_name, "the approval record carries the qualified name"
     assert_equal({ "amount_cents" => 4200 }, action.input, "and the model-authored arguments")
 
-    event = session.events.find_by(event_type: "input.requested")
-    assert_equal "billing__charge", event.data["tool"]
+    event = session.events.find_by(event_type: "interaction.opened")
+    assert_equal [ "approval", "billing__charge" ], event.data.values_at("kind", "tool")
+    requested = session.events.find_by(event_type: "call.requested")
+    assert_equal [ "billing__charge", { "amount_cents" => 4200 } ], requested.data.values_at("tool", "arguments"),
+      "the request names the remote tool, as the action row does"
 
     # The fresh-process resume: nothing about the connection is serialized, so a reset pool is
     # exactly what a new worker sees. Approve and run again.
@@ -191,7 +194,7 @@ class ConnectionRunnerTest < ActiveSupport::TestCase
 
     session.settle_unanswered_tool_calls!(turn, reason: "cancelled by user")
 
-    result = session.events.where(event_type: "action.result").sole
+    result = session.events.where(event_type: "call.settled").sole
     assert_equal "billing__charge", result.data["tool"], "the same name the request and the action row carry"
   end
 
@@ -248,8 +251,8 @@ class ConnectionRunnerTest < ActiveSupport::TestCase
     assert_equal [], charges
     assert_includes JSON.parse(action.output["content"])["reason"], "policy"
 
-    event = session.events.find_by(event_type: "action.result")
-    assert_equal "denied", event.data["status"]
+    event = session.events.find_by(event_type: "call.settled")
+    assert_equal "denied", event.data["outcome"]
     assert_equal "billing__charge", event.data["tool"]
   end
 

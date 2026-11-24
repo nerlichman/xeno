@@ -128,11 +128,10 @@ class ParkingTest < ActiveSupport::TestCase
     assert_equal "pending_approval", action.status
     assert_equal({ "amount_cents" => 4200 }, action.input)
 
-    event = session.events.find_by(event_type: "input.requested")
-    assert event, "input.requested must be emitted"
-    assert_equal "charge_card", event.data["tool"]
-    assert_equal action.id, event.data["action_id"]
-    assert_includes session.events.pluck(:event_type), "session.waiting"
+    event = session.events.find_by(event_type: "interaction.opened")
+    assert event, "interaction.opened must be emitted"
+    assert_equal [ "approval", "charge_card", action.id ], event.data.values_at("kind", "tool", "action_id")
+    assert_includes session.events.pluck(:event_type), "turn.paused"
   end
 
   test "approve resumes through the job and completes; tool runs exactly once" do
@@ -208,7 +207,8 @@ class ParkingTest < ActiveSupport::TestCase
     action = turn.actions.sole
     assert_equal "question", action.kind
     assert_equal "ask_question", action.tool_name
-    event = session.events.find_by(event_type: "input.requested")
+    event = session.events.find_by(event_type: "interaction.opened")
+    assert_equal "question", event.data["kind"]
     assert_equal "Which day works?", event.data.dig("arguments", "question")
 
     Xeno::Inputs.answer!(action, "Tue")
@@ -453,7 +453,7 @@ class ParkingTest < ActiveSupport::TestCase
     assert_equal "completed", session.reload.status, "the closed session stays closed"
     assert_equal "cancelled", turn.reload.status
     assert_equal "denied", turn.actions.sole.status, "nothing is left to answer"
-    assert_not_includes session.events.pluck(:event_type), "session.waiting"
+    assert_not_includes session.events.pluck(:event_type), "turn.paused"
   end
 
   test "resolving a non-waiting action raises" do

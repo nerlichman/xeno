@@ -3,7 +3,7 @@
 require "test_helper"
 require "open3"
 
-# A park is one commit: the turn and session waits, session.waiting, and the debt for the
+# A park is one commit: the turn and session waits, turn.paused, and the debt for the
 # channel's input request land together or not at all. The card is delivered after the commit,
 # and a process killed before it posts leaves a debt the reaper pays. Real SIGKILLs, in a
 # separate process, at each point.
@@ -61,13 +61,13 @@ class ParkCrashTest < ActiveSupport::TestCase
     session.events.order(:index).pluck(:event_type)
   end
 
-  test "a kill as session.waiting is written leaves neither wait; the reclaimed turn parks with both" do
+  test "a kill as turn.paused is written leaves neither wait; the reclaimed turn parks with both" do
     session = crash_park("waiting_event")
     turn = session.turns.sole
 
     assert_equal "running", turn.reload.status, "the turn's wait rolled back with the event"
     assert_equal "running", session.reload.status, "the session's wait rolled back with the event"
-    assert_not_includes event_types(session), "session.waiting"
+    assert_not_includes event_types(session), "turn.paused"
     assert_equal "pending_approval", turn.actions.sole.status, "the recorded request survives"
     assert_empty @fake_slack.posts
 
@@ -77,8 +77,8 @@ class ParkCrashTest < ActiveSupport::TestCase
     assert_equal :parked, Xeno::TurnRunner.new(Xeno::Turn.find(turn.id)).run
 
     assert_equal %w[waiting waiting], [ turn.reload.status, session.reload.status ]
-    assert_equal 1, event_types(session).count("session.waiting")
-    assert_equal 1, event_types(session).count("input.requested"), "the request is not asked twice"
+    assert_equal 1, event_types(session).count("turn.paused")
+    assert_equal 1, event_types(session).count("interaction.opened"), "the request is not asked twice"
     assert_match(/Approval needed/, @fake_slack.posts.sole["text"])
   end
 
@@ -87,7 +87,7 @@ class ParkCrashTest < ActiveSupport::TestCase
     turn = session.turns.sole
 
     assert_equal %w[waiting waiting], [ turn.reload.status, session.reload.status ]
-    assert_equal %w[input.requested session.waiting], event_types(session).last(2)
+    assert_equal %w[interaction.opened turn.paused], event_types(session).last(2)
     assert_empty @fake_slack.posts, "the card never left the dead process"
 
     Xeno::Reaper.sweep! # a fresh park: its own delivery may still be in flight

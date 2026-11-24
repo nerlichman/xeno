@@ -85,7 +85,7 @@ class AtMostOnceTest < ActiveSupport::TestCase
     assert_equal "interrupted", action.status
     assert_equal Xeno::Action::INTERRUPTED_RESULT, action.output["content"]
     assert_match(/outcome is unknown/, session.chat.messages_association.where(role: "tool").sole.content)
-    assert_equal "interrupted", session.events.where(event_type: "action.result").sole.data["status"]
+    assert_equal [ "interrupted" ], outcomes(session, "call.settled")
     assert_equal "checked first", agent_reply(session)
   end
 
@@ -113,7 +113,7 @@ class AtMostOnceTest < ActiveSupport::TestCase
     assert_equal "interrupted", first.status
     assert_equal({ "user" => "approver" }, first.resolved_by, "the approval stays on record")
     assert_equal "completed", turn.actions.order(:id).last.status
-    assert_equal 1, session.events.where(event_type: "input.requested").count,
+    assert_equal 1, session.events.where(event_type: "interaction.opened").count,
       "the interrupted call is not asked again, and :once counts its approval for the next call"
   end
 
@@ -130,7 +130,8 @@ class AtMostOnceTest < ActiveSupport::TestCase
     assert_equal "failed", turn.reload.status
     assert_equal "interrupted", turn.actions.sole.status
     assert_equal Xeno::Action::INTERRUPTED_RESULT, session.chat.messages_association.where(role: "tool").sole.content
-    assert_equal "interrupted", session.events.where(event_type: "action.result").sole.data["status"]
+    assert_equal [ "interrupted" ], outcomes(session, "call.settled")
+    assert_equal [ "failed" ], outcomes(session, "turn.settled")
     assert_equal 1, Charge.executions
   end
 

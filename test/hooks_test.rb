@@ -8,7 +8,7 @@ require "xeno/info"
 # hooks can never break the runtime.
 class HooksTest < ActiveSupport::TestCase
   HOOK_RB = <<~RUBY
-    Xeno.hook "turn.completed" do |event|
+    Xeno.hook "turn.settled" do |event|
       # observe
     end
 
@@ -47,12 +47,12 @@ class HooksTest < ActiveSupport::TestCase
       definition = load_definition(root)
 
       assert_empty definition.diagnostics.map(&:message)
-      assert_equal 1, definition.hooks["turn.completed"].size
+      assert_equal 1, definition.hooks["turn.settled"].size
       assert_equal 1, definition.hooks["*"].size
 
       output = Xeno::Info.render(definition)
       assert_includes output, "Hooks (observe-only, at-least-once):"
-      assert_includes output, "turn.completed"
+      assert_includes output, "turn.settled"
     end
   end
 
@@ -61,6 +61,20 @@ class HooksTest < ActiveSupport::TestCase
                      "hooks/typo.rb" => 'Xeno.hook("turn.compelted") { |e| }' }) do |root|
       definition = load_definition(root)
       assert definition.diagnostics.any? { |d| d.message.include?("not in the event vocabulary") }
+    end
+
+    with_agent_dir({ "instructions.md" => "hi", "hooks/old.rb" => 'Xeno.hook("turn.completed") { |e| }' }) do |root|
+      log = StringIO.new
+      logger = ActiveSupport::Logger.new(log)
+      Rails.logger.broadcast_to(logger)
+      begin
+        definition = load_definition(root)
+      ensure
+        Rails.logger.stop_broadcasting_to(logger)
+      end
+      assert definition.diagnostics.any? { |d| d.message.include?(%("turn.completed" is not in the event vocabulary)) },
+        "a name from before the rename is flagged like a typo"
+      assert_includes log.string, %(xeno: hooks/old.rb: "turn.completed" is not in the event vocabulary)
     end
 
     with_agent_dir({ "instructions.md" => "hi", "hooks/empty.rb" => "# nothing\n" }) do |root|
@@ -81,7 +95,7 @@ class HooksTest < ActiveSupport::TestCase
     start_fake_llm
     seen = []
     definition = TestDefinition.new(hooks: {
-      "turn.completed" => [ ->(event) { seen << [ :typed, event.event_type, event.index ] } ],
+      "turn.settled" => [ ->(event) { seen << [ :typed, event.event_type, event.index ] } ],
       "*" => [ ->(event) { seen << [ :wildcard, event.event_type, event.index ] } ]
     })
 
@@ -94,9 +108,9 @@ class HooksTest < ActiveSupport::TestCase
         "the wildcard hook saw every committed event, in order"
 
       typed = seen.select { |kind, _, _| kind == :typed }
-      assert_equal [ "turn.completed" ], typed.map { |_, type, _| type }
-      completed_index = seen.index { |kind, type, _| kind == :typed && type == "turn.completed" }
-      wildcard_completed = seen.index { |kind, type, _| kind == :wildcard && type == "turn.completed" }
+      assert_equal [ "turn.settled" ], typed.map { |_, type, _| type }
+      completed_index = seen.index { |kind, type, _| kind == :typed && type == "turn.settled" }
+      wildcard_completed = seen.index { |kind, type, _| kind == :wildcard && type == "turn.settled" }
       assert_operator completed_index, :<, wildcard_completed, "typed handlers fire before the wildcard"
     end
   end
@@ -116,7 +130,7 @@ class HooksTest < ActiveSupport::TestCase
       assert_equal :completed, Xeno::TurnRunner.new(session.turns.sole, definition: definition).run
 
       assert_equal "completed", session.turns.sole.reload.status, "hooks can never break the runtime"
-      assert_includes survived, "turn.completed", "later handlers still ran"
+      assert_includes survived, "turn.settled", "later handlers still ran"
     end
   end
 end

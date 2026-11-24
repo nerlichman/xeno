@@ -85,9 +85,11 @@ class KillResumeTest < ActiveSupport::TestCase
     assert_equal Xeno::Action::INTERRUPTED_RESULT, bomb_result.content,
       "the model reads that the call did not finish and its outcome is unknown"
 
-    results = turn.session.events.where(event_type: "action.result").order(:index).map(&:data)
+    results = turn.session.events.where(event_type: "call.settled").order(:index).map(&:data)
     assert_equal [ [ "record_alpha", "completed" ], [ "kill_bomb", "interrupted" ] ],
-      results.map { |data| data.values_at("tool", "status") }, "one result event per call, matching the ledger"
+      results.map { |data| data.values_at("tool", "outcome") }, "one settled event per call, matching the ledger"
+    started = turn.session.events.where(event_type: "call.started").order(:index).map { |e| e.data["tool"] }
+    assert_equal %w[record_alpha kill_bomb], started, "the killed call's start mark reached the stream before its body"
   end
 
   test "kill -9 inside a tool body: the fresh process never runs the started call again" do
@@ -170,7 +172,7 @@ class KillResumeTest < ActiveSupport::TestCase
       assert_equal({ "user" => "approver" }, action.resolved_by, "the approval stays on record")
       assert_equal Xeno::Action::INTERRUPTED_RESULT,
         turn.session.chat.messages_association.where(role: "tool").sole.content
-      assert_equal 1, turn.session.events.where(event_type: "input.requested").count, "nobody is asked again"
+      assert_equal 1, turn.session.events.where(event_type: "interaction.opened").count, "nobody is asked again"
     end
   end
 end

@@ -99,6 +99,45 @@ after the API has held still through early-adopter feedback.
 
 ### Changed
 
+- Events have new names, in one shape: each item that runs and ends (a turn,
+  a model call, a tool call, an interaction, a context compaction) starts with
+  one event and ends with one `*.settled` event carrying an `outcome`, so
+  consumers read one event to learn how something ended. Tool calls get one
+  `call.requested` per call and a `call.started` when the body is about to
+  run; answering an approval or a question now emits `interaction.settled`
+  with the `responder`; each model call reports its usage in `usage.recorded`.
+  The envelope, one event per row and the per-session index are unchanged.
+  Hooks and stream consumers keyed on the old names need the new ones; a hook
+  registered under a name nothing emits is flagged in `xeno info` and logged
+  as a warning when the agent loads. The dev UI listens to every event.
+
+  | Before | Now |
+  |---|---|
+  | `session.started` | `session.started` |
+  | `session.completed`, `session.failed` | `session.ended` (`outcome`: `completed`; `failed` reserved) |
+  | `message.received` | `message.received` |
+  | `turn.started` | `turn.started` |
+  | `session.waiting` | `turn.paused` |
+  | `turn.completed`, `turn.failed`, `turn.cancelled` | `turn.settled` (`outcome`: `completed`, `failed` with `error`, `cancelled`) |
+  | `step.started` | `model.started` |
+  | `step.completed` | `model.settled` (`outcome`: `completed`, and now also `failed` or `cancelled` when the model call raises) |
+  | (none) | `usage.recorded` |
+  | `actions.requested` (one per batch, `calls`) | `call.requested` (one per call: `call_id`, `tool`, `arguments`) |
+  | (none) | `call.started` |
+  | `action.result` (`status`, `withdrawn`) | `call.settled` (`outcome`: `completed`, `failed`, `denied`, `interrupted`, `withdrawn`) |
+  | `step.failed` | `call.settled` with `outcome` `failed` and the `error` |
+  | `input.requested` (`kind`: `tool`, `question`) | `interaction.opened` (`kind`: `approval`, `question`) |
+  | (none) | `interaction.settled` (`outcome`: `approved`, `denied`, `answered`, `withdrawn`, `cancelled`; `responder`) |
+  | `connection.searched` | `connection.searched` |
+  | `reasoning.completed` | `reasoning.completed` |
+  | `message.completed` | `message.completed` |
+  | `compaction.requested` | `context.started` |
+  | `compaction.completed` | `context.settled` (`outcome`: `completed` with `compacted_messages`; `failed` or `cancelled` when the compaction turn ends otherwise) |
+  | `budget.exceeded` | `budget.exceeded` |
+
+  Calls to remote tools now carry the qualified `<connection>__<tool>` name and
+  the model's arguments in `call.requested` too (`actions.requested` carried
+  the `connection_call` wrapper).
 - Steering is the default and joins the running turn. A message from the
   turn's requester reaches the model at the next model call in the same turn:
   executing tools finish first, nothing is cancelled, and the joined messages
@@ -121,17 +160,17 @@ after the API has held still through early-adopter feedback.
 - Event and response fields for the above: `message.received` carries
   `joined: true` (with `turn_id`) for a message that joined the active turn
   and keeps `queued: true` for one that waits; its old `steer` field is gone,
-  and steering no longer emits `turn.cancelled`. `action.result` carries
-  `withdrawn: true` on a withdrawn approval or question. The messages
-  endpoint answers `joined: true` instead of `steered`.
+  and steering no longer cancels the turn. A withdrawn approval or question
+  settles its call and its interaction as `withdrawn`. The messages endpoint
+  answers `joined: true` instead of `steered`.
 - Tool calls are at-most-once. The runner marks an action `running`, fenced on
   the turn's claim, just before the tool body runs, so a call that had started
   when its process died never runs again on resume, approved or not. Its action
-  ends `interrupted` (a new status, also on `action.result`) and the model reads
-  that the call did not finish and its outcome is unknown. Cancel, reset and
-  the poison guard settle such a call the same way instead of as denied. Calls
-  that never started still run on recovery, and model calls stay at-least-once.
-  Before, a call interrupted mid-body ran again.
+  ends `interrupted` (a new status, also the outcome of its `call.settled`) and
+  the model reads that the call did not finish and its outcome is unknown.
+  Cancel, reset and the poison guard settle such a call the same way instead of
+  as denied. Calls that never started still run on recovery, and model calls
+  stay at-least-once. Before, a call interrupted mid-body ran again.
 - xeno runs on the released RubyLLM 2.2 (`ruby_llm ~> 2.2`) instead of a pinned
   git commit, and requires Rails 8.1.4.1 or newer: 8.1.4 is the first release
   whose JSON decoding works with json 3, and 8.1.4.1 keeps an
@@ -145,8 +184,8 @@ after the API has held still through early-adopter feedback.
   restart every worker on the new version at once: a worker still on the old
   version would send RubyLLM's own tool-call ids to the provider.
 - Tool-call ids are RubyLLM's own ids (UUIDs) for calls made after the upgrade:
-  `xeno_actions.tool_call_id`, the `call_id` in `input.requested` and
-  `action.result`, the ids in `actions.requested` and `step.completed`, and
+  `xeno_actions.tool_call_id`, the `call_id` in the `call.*` and
+  `interaction.*` events, the ids in `model.settled`'s `tool_calls`, and
   `tool_call.id` inside a tool body. The provider's id is kept in
   `ruby_llm_tool_calls.provider_call_id` and is still the one sent on the wire.
   Rows written before the upgrade keep the provider's id.
@@ -183,9 +222,9 @@ after the API has held still through early-adopter feedback.
   keeps tags such as `<img>` and `<a>`, so a tool result could load a remote
   image or show a link the moment the page opened. The page also loads tool
   calls and attachments in one query each instead of one per message.
-- Parking is one commit. The turn and session waits, `session.waiting` and a
+- Parking is one commit. The turn and session waits, `turn.paused` and a
   record that the channel's input request is owed now commit together, so a
-  crash can no longer leave a waiting session without its `session.waiting`
+  crash can no longer leave a waiting session without its `turn.paused`
   event. A process killed before posting the Slack approval card no longer
   strands the approval: the reaper delivers the card once the park is older
   than `turn_stale_after`, and its sweep reads only the parks whose card is
@@ -203,9 +242,9 @@ after the API has held still through early-adopter feedback.
   assistant message it replaced. Thinking, citations, server tool calls and the
   raw provider content all reset when a row is repurposed into a summary.
 - A turn whose tool results stop anchoring to their calls now fails
-  deterministically (`turn.failed`) instead of spinning the resolve loop at
-  full CPU. The runner detects an iteration that leaves the unanswered calls
-  exactly as it found them and raises `Xeno::NoProgress`.
+  deterministically (a failed `turn.settled`) instead of spinning the resolve
+  loop at full CPU. The runner detects an iteration that leaves the unanswered
+  calls exactly as it found them and raises `Xeno::NoProgress`.
 
 ## [0.0.2] - 2026-08-13
 

@@ -4,17 +4,19 @@ module Xeno
   # The append-only session stream — also the audit log. `index` is the per-session cursor;
   # consumers dedupe re-emitted events by (session, index).
   class Event < ApplicationRecord
-    # The fixed vocabulary (docs/runtime.md § Events). Hooks may subscribe to any of these or "*".
+    # The fixed vocabulary (docs/runtime.md § Events). A turn, a model call, a tool call, an
+    # interaction and a context compaction each end with one *.settled event carrying an outcome.
+    # Hooks may subscribe to any of these or "*".
     TYPES = %w[
-      session.started turn.started message.received
-      step.started step.completed step.failed
-      actions.requested action.result input.requested
+      session.started session.ended
+      message.received message.completed reasoning.completed
+      turn.started turn.paused turn.settled
+      model.started model.settled usage.recorded
+      call.requested call.started call.settled
+      interaction.opened interaction.settled
       connection.searched
-      reasoning.completed message.completed
-      compaction.requested compaction.completed
+      context.started context.settled
       budget.exceeded
-      turn.completed turn.failed turn.cancelled
-      session.waiting session.completed session.failed
     ].freeze
 
     belongs_to :session, class_name: "Xeno::Session"

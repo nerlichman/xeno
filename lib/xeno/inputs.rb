@@ -16,14 +16,14 @@ module Xeno
     module_function
 
     def approve!(action, principal: nil, definition: Xeno.definition)
-      resolve(action, principal, definition) do
+      resolve(action, principal, definition, "approved") do
         action.update!(status: "approved", resolved_at: Time.current, resolved_by: principal)
         mirror_decision(action, "approved")
       end
     end
 
     def deny!(action, reason: nil, principal: nil, definition: Xeno.definition)
-      resolve(action, principal, definition) do
+      resolve(action, principal, definition, "denied") do
         content = JSON.generate({ denied: true, reason: reason || "denied by user" })
         action.update!(
           status: "denied",
@@ -38,7 +38,7 @@ module Xeno
     def answer!(action, answer, principal: nil, definition: Xeno.definition)
       raise ArgumentError, "not a question: #{action.tool_name}" unless action.kind == "question"
 
-      resolve(action, principal, definition) do
+      resolve(action, principal, definition, "answered") do
         action.update!(
           status: "completed",
           output: { "content" => JSON.generate({ answer: answer }) },
@@ -129,13 +129,14 @@ module Xeno
       record&.update!(approval: decision)
     end
 
-    # Guards the session, the state and the responder, applies the resolution, and resumes when
-    # the turn has nothing left to wait for. The guards read locked rows, the session's first as
-    # parking and reset do, so a reset or another door that got there first is seen. Resolution,
-    # status flip, and resume enqueue commit in one transaction, so on a DB-backed queue a crash
-    # cannot separate "approved" from "job exists". Backends that defer or lose the enqueue fall
-    # back to the reaper.
-    def resolve(action, principal, definition)
+    # Guards the session, the state and the responder, applies the resolution, emits
+    # interaction.settled with its +outcome+ and the responder, and resumes when the turn has
+    # nothing left to wait for. The guards read locked rows, the session's first as parking and
+    # reset do, so a reset or another door that got there first is seen. Resolution, event, status
+    # flip, and resume enqueue commit in one transaction, so on a DB-backed queue a crash cannot
+    # separate "approved" from "job exists". Backends that defer or lose the enqueue fall back to
+    # the reaper.
+    def resolve(action, principal, definition, outcome)
       ActiveRecord::Base.transaction do
         session = Session.lock.find(action.turn.session_id)
         action.lock!
@@ -148,6 +149,8 @@ module Xeno
         end
 
         yield
+        session.emit("interaction.settled",
+                     action.interaction_event_data.merge(outcome: outcome, responder: principal.as_json))
         resume_turn(action.turn)
       end
       action

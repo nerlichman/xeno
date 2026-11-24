@@ -57,7 +57,7 @@ class AttemptsResumesTest < ActiveSupport::TestCase
     assert_nil turn.claim!, "poisoned turn must not be claimable"
     assert_equal "failed", turn.reload.status
     assert_match(/max attempts/, turn.error["message"])
-    assert_includes session.events.pluck(:event_type), "turn.failed"
+    assert_equal [ "failed" ], outcomes(session, "turn.settled")
     assert_equal "running", session.reload.status,
                  "a poisoned TURN leaves the SESSION running (M3 decision)"
   end

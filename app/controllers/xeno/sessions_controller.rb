@@ -109,7 +109,7 @@ module Xeno
         session.settle_unanswered_tool_calls!(turn, reason: "cancelled by user")
         turn.update!(status: "cancelled")
         session.update!(status: "running") if session.status == "waiting"
-        session.emit("turn.cancelled", { turn_id: turn.id })
+        session.emit_turn_settled(turn, "cancelled")
         render json: { turn_id: turn.id, cancelled: true }
       end
     end

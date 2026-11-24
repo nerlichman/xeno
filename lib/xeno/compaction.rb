@@ -34,7 +34,7 @@ module Xeno
       end
 
       turn.fenced_update!(token, status: "completed", heartbeat_at: Time.current)
-      session.emit("turn.completed", { turn_id: turn.id, sequence: turn.sequence })
+      session.emit_turn_settled(turn, "completed")
       advance_session
     end
 
@@ -108,7 +108,7 @@ module Xeno
       ActiveRecord::Base.transaction do
         turn.fenced_update!(token,
           user_message: (turn.user_message || {}).merge("result" => { "compacted_messages" => compacted_messages }))
-        session.emit("compaction.completed", { turn_id: turn.id, compacted_messages: compacted_messages })
+        session.emit("context.settled", { turn_id: turn.id, outcome: "completed", compacted_messages: compacted_messages })
       end
     end
 

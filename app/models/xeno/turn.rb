@@ -74,7 +74,7 @@ module Xeno
           # A poisoned TURN leaves the SESSION running (idle, can take the next message); settle any
           # dangling tool calls so it stays usable.
           session.settle_unanswered_tool_calls!(self, reason: "turn failed (max attempts exhausted)")
-          session.emit("turn.failed", { turn_id: id, error: "max attempts exhausted" })
+          session.emit_turn_settled(self, "failed", error: "max attempts exhausted")
         end
         return nil
       end

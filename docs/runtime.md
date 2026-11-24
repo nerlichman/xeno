@@ -14,7 +14,8 @@ how the durability machinery actually works. The README sells it; this explains 
   disarms what was waiting: unanswered calls settle as denied and waiting or queued
   turns cancel, and a later approval or answer raises `Xeno::SessionClosed`
   (HTTP 410). A running turn stops at its next step boundary. The
-  `failed` status and `session.failed` event are reserved (never produced today).
+  `failed` status and the `failed` outcome of `session.ended` are reserved (never
+  produced today).
 - **Turn** (`xeno_turns`) — one user message (or several, when queued messages fold)
   and all work until the agent responds. One ActiveJob. Statuses:
   `pending | running | waiting | completed | failed | cancelled`. It runs as its
@@ -107,7 +108,7 @@ Tool calls are at-most-once. Just before a tool body runs (an authored tool,
 action as `running` together with a fenced heartbeat. The result and its transcript
 row then commit together as `completed` (or `failed`, when the body raised). A replay
 that finds a `running` action never runs the call again: the action becomes
-`interrupted`, `action.result` reports that status, and the model reads
+`interrupted`, its `call.settled` reports that outcome, and the model reads
 
 ```json
 {"interrupted":true,"error":"The call did not finish, so its outcome is unknown. Check before repeating any side effect."}
@@ -140,8 +141,8 @@ passes through as the tool returned it. `nil` turns it off.
 ## Parking
 
 A blocking action (unapproved gated tool, unanswered `ask_question`) flips the action
-to `pending_approval`, emits `input.requested`, sets turn + session to `waiting`, and
-the job returns. Nothing waits. The two waits, `session.waiting`, and a debt for the
+to `pending_approval`, emits `interaction.opened`, sets turn + session to `waiting`,
+and the job returns. Nothing waits. The two waits, `turn.paused`, and a debt for the
 channel's input request commit in ONE transaction, under the session row lock (taken
 first, as resolving an input and reset take it); queued messages drain and the card is
 posted after the commit, and the debt is deleted. A crash before the commit leaves
@@ -152,9 +153,10 @@ waits. A session reset while the turn ran is not reopened: the turn settles and 
 instead.
 
 `Xeno::Inputs.approve!/deny!/answer!` stamp
-`resolved_at/resolved_by` and enqueue the resume — only once no blocker remains
-(resuming with partial tool results is an invalid provider state). Resolution, the
-status flip, and the resume enqueue commit in ONE transaction — on a DB-backed queue
+`resolved_at/resolved_by`, emit `interaction.settled` with the responder, and enqueue
+the resume — only once no blocker remains (resuming with partial tool results is an
+invalid provider state). Resolution, the event, the status flip, and the resume
+enqueue commit in ONE transaction — on a DB-backed queue
 (Solid Queue) a crash can never separate "approved" from "job exists"; on other
 backends the reaper's sweeps recover the orphan.
 
@@ -204,48 +206,67 @@ lock, as parking, resolving and reset do, and then goes one of these ways:
 
 ## Events
 
-Envelope: `{ type, data, meta: { index, at } }`. Emission is race-safe (unique index +
-retry). Re-emission after a replayed step appends new indexes — consumers dedupe by
-`(session, index)`. Vocabulary:
+Envelope: `{ type, data, meta: { index, at } }`. One event per row. Emission is
+race-safe (unique index + retry). Re-emission after a replayed step appends new
+indexes — consumers dedupe by `(session, index)`.
 
-```
-session.started  turn.started    message.received
-step.started     step.completed  step.failed
-actions.requested action.result  input.requested
-connection.searched
-reasoning.completed message.completed
-compaction.requested compaction.completed
-budget.exceeded
-turn.completed   turn.failed     turn.cancelled
-session.waiting  session.completed session.failed
-```
+Items that run and end — a turn, a model call, a tool call, an interaction (an
+approval or a question) and a context compaction — start with one event and end
+with one `*.settled` event carrying an `outcome`. A consumer that wants to know how
+something ended reads one event, not one per ending. New outcomes may appear in
+later releases, so keep a default branch.
 
-Notes: `connection.searched` fires on every `connection_search` call (query + hits); calls to
-remote tools are ordinary tool calls — the action rows and events carry the qualified
-`<connection>__<tool>` name (see [connections.md](connections.md)).
-`step.failed` fires when a tool raises (the error becomes the action result);
-`action.result` carries the call's `status`: `completed`, `failed`, `denied` or
-`interrupted`, plus `withdrawn: true` on a denial a new message caused;
-`message.received` carries `joined: true` and the `turn_id` when the message joined
-the active turn, and `queued: true` when it waits for the turn to end;
-`session.completed` fires on `reset` (the only session-terminal transition);
-`session.failed` is reserved — nothing emits it yet. Live streaming deltas are not
-part of this release — `message.completed` is the durable completion signal.
-`compaction.requested` fires when a compaction turn is staged (auto: with
-`used`/`limit`; manual: reason only); `compaction.completed` commits atomically with
-the rewritten transcript and carries `compacted_messages` (0 = nothing to compact).
+| Event | When | Data |
+|---|---|---|
+| `session.started` | a session opens | `agent`, `channel` |
+| `session.ended` | `reset` retires it | `outcome`: `completed` (`failed` is reserved; nothing emits it yet) |
+| `message.received` | a user message arrives | `content`, `attachments` (a count, when files came), `turn_id`, `joined: true` when it joined the active turn, `queued: true` when it waits for the turn to end |
+| `turn.started` | a turn is staged | `turn_id`, `sequence` |
+| `turn.paused` | the turn parks on an approval or a question | `turn_id` |
+| `turn.settled` | the turn ends | `turn_id`, `sequence`, `outcome`: `completed`, `failed` (with `error`) or `cancelled` |
+| `model.started` | a model call begins (one step) | `turn_id`, `step` |
+| `model.settled` | the model call ends | `turn_id`, `step`, `outcome`: `completed` (with `tool_calls`: ids and names), `failed` (with `error`) or `cancelled` |
+| `usage.recorded` | after each model call that wrote usage | `turn_id`, `step`, and what its attempts added to the usage ledger: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `thinking_tokens`, `total_cost`, `entries` |
+| `call.requested` | the model asks for a tool call, one event per call | `turn_id`, `step`, `call_id`, `tool`, `arguments` |
+| `call.started` | the call's body is about to run (the start mark committed) | `turn_id`, `call_id`, `tool` |
+| `call.settled` | the call's result is in the transcript | `turn_id`, `call_id`, `tool`, `outcome`: `completed`, `failed` (with `error` when it raised), `denied`, `interrupted` or `withdrawn` |
+| `interaction.opened` | an approval or a question waits for a person | `turn_id`, `action_id`, `call_id`, `kind` (`approval` or `question`), `tool`, `arguments` |
+| `interaction.settled` | it ends | the same ids, `kind`, `tool`, `outcome`: `approved`, `denied`, `answered`, `withdrawn` or `cancelled`, and the `responder` (the principal who answered; `null` when nobody did) |
+| `connection.searched` | a `connection_search` call | `query`, `hits` |
+| `reasoning.completed` | a final answer carried reasoning | `turn_id`, `thinking` |
+| `message.completed` | the agent's final answer for a model call | `turn_id`, `content` |
+| `context.started` | a compaction turn is staged | `turn_id`, `reason`, and `used`/`limit` when automatic |
+| `context.settled` | the compaction ends | `turn_id`, `outcome`: `completed` (with `compacted_messages`, 0 = nothing to compact), `failed` or `cancelled` |
+| `budget.exceeded` | a token budget stops the turn | `turn_id`, `axis`, `used`, `limit` |
+
+Notes: calls to remote tools are ordinary tool calls — every `call.*` and
+`interaction.*` event carries the qualified `<connection>__<tool>` name and the
+model's arguments, as the action row does (see [connections.md](connections.md)). A
+call that asks for approval settles after its interaction: `call.settled` comes when
+its result reaches the transcript, on the resume, so a denial or a withdrawal shows
+up twice, once per item. A call denied by an approval lambda never opens an
+interaction. `context.settled` with `completed` commits atomically with the rewritten
+transcript. Live streaming deltas are not part of this release — `message.completed`
+is the durable completion signal. A process killed mid-item leaves its start event
+without a settled one; the replay settles the item it resumes (a started call as
+`interrupted`) and repeats an interrupted model call under a new `model.started`.
 
 ## Hooks
 
 `agent/hooks/*.rb` — observe-only handlers for stream events:
 
 ```ruby
-Xeno.hook "turn.completed" do |event|
-  Metrics.increment("agent.turns")  # event: event_type, data, index, session
+Xeno.hook "turn.settled" do |event|
+  # event: event_type, data, index, session
+  Metrics.increment("agent.turns", tags: [ event.data["outcome"] ])
 end
 
 Xeno.hook "*" do |event| ... end    # every event
 ```
+
+A hook registered under a name xeno never emits (a typo, or an event since renamed)
+would never fire: it shows up in `xeno info` and as a logged warning when the agent
+loads.
 
 Handlers fire AFTER the event row commits (never inside the emitting
 transaction), typed handlers before the wildcard. They are observe-only: return
@@ -263,8 +284,8 @@ Per-session token caps, enforced BEFORE each model call from the persisted
 per-attempt usage ledger (`ruby_llm_usages` — the provider's own counts,
 summed across every attempt of the session's chat, retries included). Input and
 output are checked independently; the call that crosses a cap is allowed to
-finish — the NEXT call trips, raising a deterministic `turn.failed` preceded by a
-`budget.exceeded` event (`axis`, `used`, `limit`). The session stays `running`
+finish — the NEXT call trips, raising a deterministic failed `turn.settled` preceded
+by a `budget.exceeded` event (`axis`, `used`, `limit`). The session stays `running`
 and later turns fail the same way until `reset` retires it (a fresh session has
 fresh usage).
 

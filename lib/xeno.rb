@@ -101,8 +101,8 @@ module Xeno
     # The agent/hooks/*.rb entry point — observe-only handlers for stream events (any type from the
     # vocabulary, or "*"):
     #
-    #   Xeno.hook "turn.completed" do |event|
-    #     Metrics.increment("agent.turns")
+    #   Xeno.hook "turn.settled" do |event|
+    #     Metrics.increment("agent.turns.#{event.data["outcome"]}")
     #   end
     #
     # Handlers fire after the event commits, at-least-once (replays re-emit). Raising never breaks

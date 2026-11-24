@@ -80,8 +80,9 @@ class SchedulesTest < ActiveSupport::TestCase
     assert_equal "failed", turn.status
     assert_match(/human input/, turn.error["message"])
     assert_equal "denied", turn.actions.sole.status
-    assert_includes session.events.pluck(:event_type), "turn.failed"
-    refute_includes session.events.pluck(:event_type), "session.waiting"
+    assert_equal [ "failed" ], outcomes(session, "turn.settled")
+    refute_includes session.events.pluck(:event_type), "turn.paused"
+    assert_equal [ "cancelled" ], outcomes(session, "interaction.settled"), "the prompt it opened is settled, not left open"
   end
 
   # --- the sync ---

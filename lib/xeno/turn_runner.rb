@@ -247,10 +247,16 @@ module Xeno
     # Connection calls are recorded under the remote tool's qualified name with the
     # model-authored arguments — the approval record and the events say what actually runs.
     def record_action(call, kind)
+      requested = requested_call(call)
+      Action.record!(turn, call, kind: kind, tool_name: requested[:tool], input: requested[:arguments])
+    end
+
+    # What +call+ runs, as its action row records it.
+    def requested_call(call)
       if connection_call?(call) && (qualified = wrapped_tool_name(call))
-        Action.record!(turn, call, kind: kind, tool_name: qualified, input: wrapped_arguments(call))
+        { tool: qualified, arguments: wrapped_arguments(call) }
       else
-        Action.record!(turn, call, kind: kind)
+        { tool: call.name, arguments: call.arguments }
       end
     end
 
@@ -345,14 +351,7 @@ module Xeno
 
     def request_input(action, call)
       action.update!(status: "pending_approval")
-      session.emit("input.requested", {
-        turn_id: turn.id,
-        action_id: action.id,
-        call_id: call.id,
-        kind: action.kind,
-        tool: action.tool_name,
-        arguments: action.input
-      })
+      session.emit("interaction.opened", action.interaction_event_data.merge(arguments: action.input))
       action
     end
 
@@ -367,9 +366,7 @@ module Xeno
         Inputs.mirror_decision(action, "denied")
         inject_result(call, content)
       end
-      session.emit("action.result", {
-        turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "denied"
-      })
+      session.emit("call.settled", Action.settled_event_data(turn, call, action, "denied"))
     end
 
     def replay_denied_action(action, call)
@@ -378,7 +375,7 @@ module Xeno
       unless answered?(call)
         content = action.output&.fetch("content", nil) || JSON.generate({ denied: true })
         inject_result(call, content)
-        session.emit("action.result", Action.result_event_data(turn, call, action, "denied"))
+        session.emit("call.settled", Action.settled_event_data(turn, call, action, "denied"))
       end
       true
     end
@@ -394,9 +391,7 @@ module Xeno
 
       unless answered?(call)
         inject_result(call, action.output&.fetch("content", nil).to_s)
-        session.emit("action.result", {
-          turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "completed"
-        })
+        session.emit("call.settled", Action.settled_event_data(turn, call, action, "completed"))
       end
       true
     end
@@ -440,12 +435,9 @@ module Xeno
         action.update!(status: failure ? "failed" : "completed", output: { "content" => content })
         inject_result(call, content)
       end
-      if failure
-        session.emit("step.failed", { turn_id: turn.id, tool: action.tool_name, error: failure.message })
-      end
-      session.emit("action.result", {
-        turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: failure ? "failed" : "completed"
-      })
+      settled = Action.settled_event_data(turn, call, action, failure ? "failed" : "completed")
+      settled[:error] = failure.message if failure
+      session.emit("call.settled", settled)
     end
 
     def framework_tools
@@ -459,9 +451,7 @@ module Xeno
 
       unless answered?(call)
         inject_result(call, action.output&.fetch("content", nil).to_s)
-        session.emit("action.result", {
-          turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "failed"
-        })
+        session.emit("call.settled", Action.settled_event_data(turn, call, action, "failed"))
       end
       true
     end
@@ -473,6 +463,7 @@ module Xeno
         turn.heartbeat!(token)
         action.update!(status: "running")
       end
+      session.emit("call.started", { turn_id: turn.id, call_id: action.tool_call_id, tool: action.tool_name })
     end
 
     # A call that started and recorded no result may have run, fully or in part: it never runs
@@ -486,9 +477,7 @@ module Xeno
           action.update!(status: "interrupted", output: { "content" => Action::INTERRUPTED_RESULT }) if action.running?
           inject_result(call, action.output&.fetch("content", nil).to_s)
         end
-        session.emit("action.result", {
-          turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "interrupted"
-        })
+        session.emit("call.settled", Action.settled_event_data(turn, call, action, "interrupted"))
       end
       true
     end
@@ -538,31 +527,38 @@ module Xeno
     def generate_step
       enforce_budgets!
       step_index = turn.record_step!(token)
-      session.emit("step.started", { turn_id: turn.id, step: step_index })
+      session.emit("model.started", { turn_id: turn.id, step: step_index })
+      usage_before = @chat.ruby_llm_usages.maximum(:id)
 
       # A channel that streams (Slack post-then-edit) gets the deltas; the sink is a failable nicety
       # and never touches the turn's fate.
       streamer = Channels.streamer_for(session)
-      response = ActiveSupport::Notifications.instrument("xeno.step", turn_id: turn.id, step: step_index) do
-        with_heartbeat do
-          if streamer
-            @chat.generate { |chunk| streamer.push(chunk) }
-          else
-            @chat.generate
+      response = begin
+        ActiveSupport::Notifications.instrument("xeno.step", turn_id: turn.id, step: step_index) do
+          with_heartbeat do
+            if streamer
+              @chat.generate { |chunk| streamer.push(chunk) }
+            else
+              @chat.generate
+            end
           end
         end
+      rescue StandardError => e
+        settle_raised_model_call(step_index, usage_before, e)
+        raise
       end
 
-      session.emit("step.completed", {
-        turn_id: turn.id, step: step_index,
+      session.emit("model.settled", {
+        turn_id: turn.id, step: step_index, outcome: "completed",
         tool_calls: (response.tool_calls || {}).values.map { |c| { id: c.id, name: c.name } }
       })
+      emit_usage(step_index, usage_before)
 
       if response.tool_call?
-        session.emit("actions.requested", {
-          turn_id: turn.id,
-          calls: response.tool_calls.values.map { |c| { id: c.id, name: c.name, arguments: c.arguments } }
-        })
+        response.tool_calls.each_value do |call|
+          session.emit("call.requested",
+                       { turn_id: turn.id, step: step_index, call_id: call.id }.merge(requested_call(call)))
+        end
       else
         emit_completion_events(response)
         # The streamer writes the durable final text into its message; when that lands, the
@@ -589,6 +585,26 @@ module Xeno
       raise Xeno::BudgetExceeded.new(axis: axis, used: used, limit: limit) if used >= limit
     end
 
+    # A model call that raised still ends: cancelled when the turn was cancelled, failed with the
+    # error otherwise. Whatever its attempts recorded is reported either way.
+    def settle_raised_model_call(step_index, usage_before, error)
+      data = { turn_id: turn.id, step: step_index }
+      if error.is_a?(RubyLLM::CancelledError)
+        data[:outcome] = "cancelled"
+      else
+        data.merge!(outcome: "failed", error: error.message)
+      end
+      session.emit("model.settled", data)
+      emit_usage(step_index, usage_before)
+    end
+
+    # usage.recorded: what the model call that just ended added to the usage ledger, every attempt
+    # summed, in the shape of the session's usage summary. Nothing when it recorded no rows.
+    def emit_usage(step_index, usage_before)
+      usage = session.usage_summary(after: usage_before)
+      session.emit("usage.recorded", { turn_id: turn.id, step: step_index }.merge(usage)) if usage[:entries].positive?
+    end
+
     def emit_completion_events(message)
       if message.thinking&.text.present?
         session.emit("reasoning.completed", { turn_id: turn.id, thinking: message.thinking.text })
@@ -604,7 +620,7 @@ module Xeno
         next false if session.pending_messages.where(turn_id: turn.id).exists?
 
         turn.fenced_update!(token, status: "completed", heartbeat_at: Time.current)
-        session.emit("turn.completed", { turn_id: turn.id, sequence: turn.sequence })
+        session.emit_turn_settled(turn, "completed")
         true
       end
       return false unless completed
@@ -636,7 +652,7 @@ module Xeno
 
     # Parking: the pending actions are recorded, the turn waits, and the job ends — no process
     # waits. Input resolution enqueues the resume; queued messages become a staged (deferred) next
-    # turn immediately. The waits, session.waiting and the debt for the channel's input request
+    # turn immediately. The waits, turn.paused and the debt for the channel's input request
     # commit together, under the session row lock that resolving, reset and arriving messages
     # take first; the request is delivered after the commit. A session closed while this turn ran
     # does not wait again: the turn cancels instead. A message that joined this turn while it ran
@@ -654,7 +670,7 @@ module Xeno
 
         turn.fenced_update!(token, status: "waiting", heartbeat_at: Time.current)
         session.update!(status: "waiting")
-        session.emit("session.waiting", { turn_id: turn.id })
+        session.emit("turn.paused", { turn_id: turn.id })
         Channels.owe_input_request!(turn) if actions.any?
         :parked
       end
@@ -674,14 +690,14 @@ module Xeno
     def cancel_turn(reason: "cancelled by user")
       session.settle_unanswered_tool_calls!(turn, reason: reason)
       turn.fenced_update!(token, status: "cancelled")
-      session.emit("turn.cancelled", { turn_id: turn.id })
+      session.emit_turn_settled(turn, "cancelled")
       advance_session
       :cancelled
     end
 
     def fail_turn(error)
       turn.fenced_update!(token, status: "failed", error: { "class" => error.class.name, "message" => error.message })
-      session.emit("turn.failed", { turn_id: turn.id, error: error.message })
+      session.emit_turn_settled(turn, "failed", error: error.message)
       advance_session
     end
 

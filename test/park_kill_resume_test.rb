@@ -55,7 +55,7 @@ class ParkKillResumeTest < ActiveSupport::TestCase
       turn = Xeno::Turn.find(turn_id.to_i)
       assert_equal "waiting", turn.status
       assert_equal "pending_approval", Xeno::Action.find(action_id.to_i).status
-      assert_equal %w[input.requested session.waiting],
+      assert_equal %w[interaction.opened turn.paused],
         turn.session.events.order(:index).last(2).map(&:event_type)
 
       # --- phase 2: fresh process approves and resumes ---
@@ -80,9 +80,10 @@ class ParkKillResumeTest < ActiveSupport::TestCase
 
       # The event stream tells the whole story, in order.
       types = turn.session.events.order(:index).pluck(:event_type)
-      expected_arc = %w[session.started message.received turn.started step.started
-                        step.completed actions.requested input.requested session.waiting
-                        action.result step.started step.completed message.completed turn.completed]
+      expected_arc = %w[session.started message.received turn.started model.started model.settled
+                        usage.recorded call.requested interaction.opened turn.paused interaction.settled
+                        call.started call.settled model.started model.settled usage.recorded
+                        message.completed turn.settled]
       assert_equal expected_arc, types
     ensure
       if turn_id

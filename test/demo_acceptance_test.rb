@@ -183,12 +183,14 @@ class DemoAcceptanceTest < ActiveSupport::TestCase
         assert_equal "200", response.code, response.body
 
         # --- 5. the resumed turn completes; the LIVE stream tells the story ---
-        frames = read_stream_until(session_id, "turn.completed")
+        frames = read_stream_until(session_id, "turn.settled")
         types = frames.map { |f| f["type"] }
-        assert_equal %w[session.started message.received turn.started step.started
-                        step.completed actions.requested input.requested session.waiting
-                        action.result step.started step.completed message.completed
-                        turn.completed], types, "the event stream must show the full story"
+        assert_equal %w[session.started message.received turn.started model.started model.settled
+                        usage.recorded call.requested interaction.opened turn.paused interaction.settled
+                        call.started call.settled model.started model.settled usage.recorded
+                        message.completed turn.settled], types, "the event stream must show the full story"
+        approved = frames.find { |f| f["type"] == "interaction.settled" }
+        assert_equal [ "approved", { "user" => "demo" } ], approved["data"].values_at("outcome", "responder")
 
         final = frames.find { |f| f["type"] == "message.completed" }
         assert_equal "Done! I charged $42.00 — receipt ch_4200.", final.dig("data", "content")

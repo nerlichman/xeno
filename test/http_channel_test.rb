@@ -109,7 +109,7 @@ class HttpChannelTest < ActionDispatch::IntegrationTest
     session = Xeno::Session.find(json["session_id"])
     assert_equal "waiting", session.reload.status
 
-    event = session.events.find_by(event_type: "input.requested")
+    event = session.events.find_by(event_type: "interaction.opened")
     action_id = event.data["action_id"]
 
     perform_enqueued_jobs do
@@ -137,7 +137,7 @@ class HttpChannelTest < ActionDispatch::IntegrationTest
       post "/agent/v1/sessions", params: { message: "deploy" }, as: :json, headers: AUTH
     end
     session = Xeno::Session.find(json["session_id"])
-    action_id = session.events.find_by(event_type: "input.requested").data["action_id"]
+    action_id = session.events.find_by(event_type: "interaction.opened").data["action_id"]
 
     perform_enqueued_jobs do
       post "/agent/v1/sessions/#{session.id}/inputs",
@@ -160,7 +160,7 @@ class HttpChannelTest < ActionDispatch::IntegrationTest
       post "/agent/v1/sessions", params: { message: "charge a lot" }, as: :json, headers: AUTH
     end
     session = Xeno::Session.find(json["session_id"])
-    action_id = session.events.find_by(event_type: "input.requested").data["action_id"]
+    action_id = session.events.find_by(event_type: "interaction.opened").data["action_id"]
 
     perform_enqueued_jobs do
       post "/agent/v1/sessions/#{session.id}/inputs",
@@ -232,8 +232,9 @@ class HttpChannelTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "denied", action.reload.status, "reset settles the parked call the way cancel does"
     assert_equal %w[cancelled cancelled], [ turn.reload.status, queued.reload.status ]
-    assert_equal %w[action.result turn.cancelled turn.cancelled session.completed],
-                 session.events.order(:index).last(4).map(&:event_type)
+    assert_equal [ [ "interaction.settled", "cancelled" ], [ "call.settled", "denied" ],
+                   [ "turn.settled", "cancelled" ], [ "turn.settled", "cancelled" ], [ "session.ended", "completed" ] ],
+                 session.events.order(:index).last(5).map { |e| [ e.event_type, e.data["outcome"] ] }
 
     perform_enqueued_jobs do
       post "/agent/v1/sessions/#{session.id}/inputs",

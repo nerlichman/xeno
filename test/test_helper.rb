@@ -30,6 +30,11 @@ module SuiteHelpers
   def fake_chat(model: "fake-model", **options)
     RubyLLM.chat(model: model, provider: :ollama, assume_model_exists: true, **options)
   end
+
+  # The outcomes of a session's +type+ events (turn.settled, call.settled, ...), in stream order.
+  def outcomes(session, type)
+    session.events.where(event_type: type).order(:index).map { |event| event.data["outcome"] }
+  end
 end
 
 class ActiveSupport::TestCase

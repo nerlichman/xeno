@@ -76,7 +76,7 @@ class CompactionTest < ActiveSupport::TestCase
     assert_equal :completed, run_next_turn(session, definition).first
     compaction_turn = session.turns.order(:sequence).last
     assert_equal "compaction", compaction_turn.kind
-    requested = session.events.where(event_type: "compaction.requested").sole
+    requested = session.events.where(event_type: "context.started").sole
     assert_equal "auto", requested.data["reason"]
     assert_equal 940, requested.data["used"]
     assert_equal WINDOW, requested.data["limit"]
@@ -115,7 +115,8 @@ class CompactionTest < ActiveSupport::TestCase
     assert_includes tail_contents, "here is a second message", "the recent tail survives verbatim"
     refute rows.any? { |r| r.content == "Remember: my favorite color is blue." },
       "the compacted originals are gone"
-    completed = session.events.where(event_type: "compaction.completed").sole
+    completed = session.events.where(event_type: "context.settled").sole
+    assert_equal "completed", completed.data["outcome"]
     assert_operator completed.data["compacted_messages"], :>=, 2
 
     # A later turn answers from the summary — the fact survived compaction.
@@ -147,7 +148,7 @@ class CompactionTest < ActiveSupport::TestCase
     # Manual compaction between turns.
     compaction_turn = session.stage_compaction_turn!(reason: "manual")
     assert_equal :completed, Xeno::TurnRunner.new(compaction_turn, definition: definition).run
-    assert_equal 1, session.events.where(event_type: "compaction.completed").count
+    assert_equal 1, session.events.where(event_type: "context.settled").count
 
     # The parked arc, on the compacted transcript.
     session.receive_message!("do the gated thing")
@@ -201,7 +202,7 @@ class CompactionTest < ActiveSupport::TestCase
 
     assert_equal rows_after, session.chat.reload.messages_association.order(:id).pluck(:content),
       "replay must not compact twice"
-    assert_equal 1, session.events.where(event_type: "compaction.completed").count
+    assert_equal 1, session.events.where(event_type: "context.settled").count
   end
 
   test "too little history: compaction completes as a recorded no-op" do
@@ -215,7 +216,8 @@ class CompactionTest < ActiveSupport::TestCase
     assert_equal :completed, Xeno::TurnRunner.new(compaction_turn, definition: definition).run
 
     assert_equal before, session.chat.reload.messages_association.order(:id).pluck(:content)
-    assert_equal 0, session.events.where(event_type: "compaction.completed").sole.data["compacted_messages"]
+    assert_equal [ "completed", 0 ],
+      session.events.where(event_type: "context.settled").sole.data.values_at("outcome", "compacted_messages")
   end
 
   test "no auto compaction below the threshold, when disabled, or when the window is unknown" do

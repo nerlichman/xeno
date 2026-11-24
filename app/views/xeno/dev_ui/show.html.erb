@@ -117,13 +117,9 @@
     var nextIndex = <%= (@events.last&.index || -1) + 1 %>;
     var source = new EventSource("<%= session_stream_path(@session, start_index: (@events.last&.index || -1) + 1) %>");
     var list = document.getElementById("event-list");
-    var reloadTypes = ["turn.completed", "turn.failed", "turn.cancelled", "session.waiting", "message.completed"];
+    var reloadTypes = ["turn.settled", "turn.paused", "message.completed"];
 
-    ["session.started", "message.received", "turn.started", "step.started", "step.completed",
-     "actions.requested", "action.result", "input.requested", "reasoning.completed",
-     "message.completed", "compaction.requested", "compaction.completed",
-     "budget.exceeded", "turn.completed", "turn.failed", "turn.cancelled",
-     "session.waiting", "session.completed", "session.failed"].forEach(function (type) {
+    <%= raw Xeno::Event::TYPES.to_json %>.forEach(function (type) {
       source.addEventListener(type, function (event) {
         var li = document.createElement("li");
         var envelope = JSON.parse(event.data);

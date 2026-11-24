@@ -33,12 +33,18 @@ module Xeno
       turn.principal
     end
 
-    # The data of the action.result event for +call+; +action+ may be nil for a call that never
-    # got a row. A denial a new message caused says so.
-    def self.result_event_data(turn, call, action, status)
-      data = { turn_id: turn.id, call_id: call.id, tool: action&.tool_name || call.name, status: status }
-      data[:withdrawn] = true if status == "denied" && action&.output&.dig("withdrawn")
-      data
+    # The data of the call.settled event for +call+; +action+ may be nil for a call that never got
+    # a row. A denial a new message caused settles as withdrawn.
+    def self.settled_event_data(turn, call, action, outcome)
+      outcome = "withdrawn" if outcome == "denied" && action&.output&.dig("withdrawn")
+      { turn_id: turn.id, call_id: call.id, tool: action&.tool_name || call.name, outcome: outcome }
+    end
+
+    # The data every event of this action's interaction carries: an approval or a question, for
+    # which call.
+    def interaction_event_data
+      { turn_id: turn_id, action_id: id, call_id: tool_call_id,
+        kind: kind_question? ? "question" : "approval", tool: tool_name }
     end
   end
 end

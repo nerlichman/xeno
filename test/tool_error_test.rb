@@ -56,10 +56,9 @@ class ToolErrorTest < ActiveSupport::TestCase
     assert_match(/explosive raised ArgumentError/, tool_row.content)
     assert_equal "recovered gracefully", session.chat.messages_association.order(:id).last.content
 
-    types = session.events.pluck(:event_type)
-    assert_includes types, "step.failed"
-    failed_result = session.events.find_by(event_type: "action.result")
-    assert_equal "failed", failed_result.data["status"]
+    failed_result = session.events.find_by(event_type: "call.settled")
+    assert_equal "failed", failed_result.data["outcome"]
+    assert_equal "boom from the tool body", failed_result.data["error"]
   end
 
   test "a recorded failed action replays without re-executing the tool" do

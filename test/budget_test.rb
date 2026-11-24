@@ -4,7 +4,7 @@ require "test_helper"
 
 # per-session token budgets — checked independently per axis BEFORE
 # each model call from persisted usage; the crossing call finishes and the
-# NEXT one trips deterministically (budget.exceeded + turn.failed). Reset
+# NEXT one trips deterministically (budget.exceeded + a failed turn.settled). Reset
 # recovers.
 class BudgetTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
@@ -59,7 +59,8 @@ class BudgetTest < ActiveSupport::TestCase
 
     event = session.events.where(event_type: "budget.exceeded").sole
     assert_equal({ "turn_id" => turn.id, "axis" => "input", "used" => 100, "limit" => 100 }, event.data)
-    assert_equal "turn.failed", session.events.order(:index).last.event_type
+    last = session.events.order(:index).last
+    assert_equal [ "turn.settled", "failed" ], [ last.event_type, last.data["outcome"] ]
     assert session.reload.active?, "the session survives; reset is the recovery"
   end
 

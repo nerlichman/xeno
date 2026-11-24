@@ -59,8 +59,13 @@ class TurnRunnerTest < ActiveSupport::TestCase
     assert_equal 1, turn.steps_count
 
     types = session.events.order(:index).pluck(:event_type)
-    assert_equal %w[session.started message.received turn.started step.started step.completed
-                    message.completed turn.completed], types
+    assert_equal %w[session.started message.received turn.started model.started model.settled
+                    usage.recorded message.completed turn.settled], types
+    assert_equal [ "completed" ], outcomes(session, "model.settled")
+    assert_equal [ "completed" ], outcomes(session, "turn.settled")
+    usage = session.events.find_by(event_type: "usage.recorded").data
+    assert_equal [ turn.id, 1, 42, 17, 1 ], usage.values_at("turn_id", "step", "input_tokens", "output_tokens", "entries"),
+      "the model call's ledger rows, summed"
 
     transcript = session.chat.messages_association.order(:id).pluck(:role, :content)
     assert_equal [ "system", "user", "assistant" ], transcript.map(&:first)
@@ -89,9 +94,10 @@ class TurnRunnerTest < ActiveSupport::TestCase
     roles = session.chat.messages_association.order(:id).pluck(:role)
     assert_equal %w[system user assistant tool assistant], roles
 
-    types = session.events.order(:index).pluck(:event_type)
-    assert_includes types, "actions.requested"
-    assert_includes types, "action.result"
+    calls = session.events.where(event_type: %w[call.requested call.started call.settled]).order(:index).map(&:data)
+    assert_equal [ [ "echo", { "text" => "yo" }, nil ], [ "echo", nil, nil ], [ "echo", nil, "completed" ] ],
+      calls.map { |d| d.values_at("tool", "arguments", "outcome") }, "one requested, started and settled event per call"
+    assert_equal [ action.tool_call_id ], calls.map { |d| d["call_id"] }.uniq
 
     # The fake saw the tool schema and got the result linked correctly.
     resume = fake.requests.last
@@ -210,7 +216,7 @@ class TurnRunnerTest < ActiveSupport::TestCase
 
     assert_equal "failed", turn.reload.status
     assert_match(/exceeded 3 steps/, turn.error["message"])
-    assert_includes session.events.pluck(:event_type), "turn.failed"
+    assert_equal [ "failed" ], outcomes(session, "turn.settled")
   end
 
   test "no-progress guard fails the turn when tool results stop anchoring to their calls" do
@@ -231,7 +237,7 @@ class TurnRunnerTest < ActiveSupport::TestCase
 
     assert_equal "failed", turn.reload.status
     assert_match(/no progress/, turn.error["message"])
-    assert_includes session.events.pluck(:event_type), "turn.failed"
+    assert_equal [ "failed" ], outcomes(session, "turn.settled")
     assert_equal 1, turn.actions.count, "the wedged call must be recorded exactly once, never re-executed"
   end
 

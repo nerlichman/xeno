@@ -30,6 +30,42 @@ class EventsTest < ActiveSupport::TestCase
     assert_equal event.index, envelope.dig("meta", "index")
     assert Time.iso8601(envelope.dig("meta", "at"))
   end
+
+  test "a model call that raises still settles, failed, with the error" do
+    start_fake_llm { |_body| raise "the provider is down" }
+    definition = TestDefinition.new
+    session = Xeno::Session.open!(message: "hi", definition: definition)
+
+    assert_raises(RubyLLM::ServerError) { Xeno::TurnRunner.new(session.turns.sole, definition: definition).run }
+
+    started, settled = session.events.where(event_type: %w[model.started model.settled]).order(:index).map(&:data)
+    assert_equal 1, started["step"]
+    assert_equal [ 1, "failed" ], settled.values_at("step", "outcome")
+    assert_match(/the provider is down/, settled["error"])
+  end
+
+  test "a compaction turn that never compacts still settles its context item" do
+    start_fake_llm
+    definition = TestDefinition.new
+
+    session = Xeno::Session.open!(message: "hi", definition: definition)
+    Xeno::TurnRunner.new(session.turns.sole, definition: definition).run
+    session.stage_compaction_turn!(reason: "manual")
+    session.finish!("completed")
+    contexts = session.events.where(event_type: %w[context.started context.settled]).order(:index)
+    assert_equal [ [ "context.started", nil ], [ "context.settled", "cancelled" ] ],
+      contexts.map { |event| [ event.event_type, event.data["outcome"] ] }
+    assert_equal %w[completed cancelled], outcomes(session, "turn.settled")
+
+    other = Xeno::Session.open!(message: "hi", definition: definition)
+    Xeno::TurnRunner.new(other.turns.sole, definition: definition).run
+    poisoned = other.stage_compaction_turn!(reason: "manual")
+    poisoned.update_columns(attempts: Xeno.config.max_turn_attempts)
+    assert_nil Xeno::Turn.find(poisoned.id).claim!
+    assert_equal [ "failed" ], outcomes(other, "context.settled")
+    assert_equal [ "failed", "max attempts exhausted" ],
+      other.events.where(event_type: "turn.settled").order(:index).last.data.values_at("outcome", "error")
+  end
 end
 
 # Non-transactional so each thread gets a REAL connection: under

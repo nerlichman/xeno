@@ -137,6 +137,7 @@ module Xeno
         result = action.kind_question? ? WITHDRAWN_QUESTION : WITHDRAWN_APPROVAL
         action.update!(status: "denied", output: { "content" => result, "withdrawn" => true })
         Inputs.mirror_decision(action, "denied")
+        emit("interaction.settled", action.interaction_event_data.merge(outcome: "withdrawn", responder: nil))
       end
     end
 
@@ -176,7 +177,7 @@ module Xeno
       transaction do
         request = { "reason" => reason, "used" => used, "limit" => limit }.compact
         turn = Turn.append!(self, kind: "compaction", user_message: { "compaction" => request }, principal: principal)
-        emit("compaction.requested", { "turn_id" => turn.id }.merge(request))
+        emit("context.started", { "turn_id" => turn.id }.merge(request))
         emit("turn.started", { turn_id: turn.id, sequence: turn.sequence })
         turn
       end
@@ -184,11 +185,13 @@ module Xeno
 
     # Tokens and cost for this session, summed from the per-attempt usage ledger — the same rows
     # the budgets read, so retries and failed attempts count here too. Costs are the provider's
-    # own numbers; nil when the model has no pricing in the registry.
-    def usage_summary
+    # own numbers; nil when the model has no pricing in the registry. +after+ (a ledger row id)
+    # sums only the rows written since.
+    def usage_summary(after: nil)
       # reorder(nil): the association carries a default order, which Postgres rejects around
       # aggregates.
       rows = chat.ruby_llm_usages.reorder(nil)
+      rows = rows.where(id: (after + 1)..) if after
       sums = rows.pick(
         Arel.sql("SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens), " \
                  "SUM(cache_write_tokens), SUM(thinking_tokens), SUM(total_cost), COUNT(*)")
@@ -206,6 +209,16 @@ module Xeno
 
     def emit(event_type, data = {})
       Event.append!(self, event_type, data)
+    end
+
+    # Ends +turn+ in the stream: turn.settled with its +outcome+ (completed, failed or cancelled).
+    # A compaction turn that ends without compacting ends its context item the same way; one that
+    # compacted already emitted context.settled with the rewrite.
+    def emit_turn_settled(turn, outcome, error: nil)
+      data = { turn_id: turn.id, sequence: turn.sequence, outcome: outcome }
+      data[:error] = error if error
+      emit("context.settled", data.except(:sequence)) if turn.kind_compaction? && outcome != "completed"
+      emit("turn.settled", data)
     end
 
     # message.received data: text plus an attachment count when the message carries files — never
@@ -232,6 +245,7 @@ module Xeno
       answered = llm.messages.select { |m| m.role == :tool }.map(&:tool_call_id).compact.to_set
       last_assistant.tool_calls.values.reject { |call| answered.include?(call.id) }.each do |call|
         action = turn.actions.find_by(tool_call_id: call.id)
+        open = action&.pending_approval?
         if action&.completed?
           content = action.output&.fetch("content", nil).to_s
           status = "completed"
@@ -247,7 +261,8 @@ module Xeno
           action.update!(status: status, output: { "content" => content }) if action && status != "completed"
           chat_record.add_message(role: :tool, content: content, tool_call_id: call.id)
         end
-        emit("action.result", { turn_id: turn.id, call_id: call.id, tool: action&.tool_name || call.name, status: status })
+        emit("interaction.settled", action.interaction_event_data.merge(outcome: "cancelled", responder: nil)) if open
+        emit("call.settled", Action.settled_event_data(turn, call, action, status))
       end
     end
 
@@ -262,7 +277,7 @@ module Xeno
         # Conditional, so a turn a worker claimed meanwhile stays its runner's.
         cancelled = Turn.where(id: turn.id, status: %w[pending waiting])
                         .update_all(status: "cancelled", updated_at: Time.current)
-        emit("turn.cancelled", { turn_id: turn.id }) if cancelled == 1
+        emit_turn_settled(turn, "cancelled") if cancelled == 1
       end
     end
     private :cancel_open_turns!
@@ -321,7 +336,7 @@ module Xeno
         # State is working memory for the conversation; reset clears it.
         update!(status: new_status, continuation_token: nil, metadata: audit, state: {})
         cancel_open_turns!
-        emit("session.#{new_status}")
+        emit("session.ended", { outcome: new_status })
       end
     end
   end

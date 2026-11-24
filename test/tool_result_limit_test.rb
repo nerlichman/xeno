@@ -146,7 +146,7 @@ class ToolResultLimitTest < ActiveSupport::TestCase
     compaction = session.stage_compaction_turn!(reason: "manual")
     assert_equal :completed, Xeno::TurnRunner.new(compaction, definition: definition).run
 
-    assert_equal 2, session.events.where(event_type: "compaction.completed").sole.data["compacted_messages"]
+    assert_equal 2, session.events.where(event_type: "context.settled").sole.data["compacted_messages"]
     transcript = summarized.sole
     assert_includes transcript, "[Truncated: #{LIMIT} of #{2_000_000 + 'assistant: '.bytesize} bytes shown.]"
     assert_operator transcript.bytesize, :<, LIMIT + 1_000

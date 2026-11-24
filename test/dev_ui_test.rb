@@ -97,6 +97,15 @@ class DevUiTest < ActionDispatch::IntegrationTest
     assert_equal "after: never mind", session.chat.messages_association.order(:id).last.content
   end
 
+  test "the live event list listens to every event in the vocabulary" do
+    start_fake_llm
+    perform_enqueued_jobs { post "/agent/dev/sessions", params: { message: "hi" } }
+    get "/agent/dev/sessions/#{Xeno::Session.order(:id).last.id}"
+
+    assert_includes response.body, "#{Xeno::Event::TYPES.to_json}.forEach"
+    assert_includes response.body, %(var reloadTypes = ["turn.settled", "turn.paused", "message.completed"];)
+  end
+
   test "the dev UI cannot answer an approval someone else asked for" do
     start_fake_llm do |body|
       if FakeLLM.tool_result?(body)

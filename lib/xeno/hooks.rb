@@ -3,8 +3,8 @@
 module Xeno
   # Observe-only event handlers from agent/hooks/*.rb:
   #
-  #   Xeno.hook "turn.completed" do |event|
-  #     Metrics.increment("agent.turns", tags: [event.session.channel])
+  #   Xeno.hook "turn.settled" do |event|
+  #     Metrics.increment("agent.turns", tags: [event.session.channel, event.data["outcome"]])
   #   end
   #
   #   Xeno.hook "*" do |event| ... end   # every event
