@@ -151,10 +151,13 @@ nothing a remote server or the model writes into them can format the card.
 
 ## Large results
 
-There is deliberately no result-transform hook: a connection returns what the server returns.
-When a remote tool floods the context, narrow it at the server, or author a wrapper tool that
-stores the payload outside the model's context and projects the fields you need — then
-`block` the original.
+There is deliberately no result-transform hook: a connection returns what the server returns,
+up to a size cap. A result over `config.max_tool_result_bytes` (default 100 KB) is cut before
+it is stored, ending with a note the model reads, and `connection_search` holds each
+description to 2 KB and each parameter schema to 16 KB (see "Tool result size" in
+[runtime.md](runtime.md)). When a remote tool floods the context, narrow it at the server, or
+author a wrapper tool that stores the payload outside the model's context and projects the
+fields you need — then `block` the original.
 
 ## Not yet
 

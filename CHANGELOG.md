@@ -37,6 +37,15 @@ after the API has held still through early-adopter feedback.
   post and each person's turns run as them. Messages queued behind a turn fold
   into one next turn per run of messages from the same sender. Existing turns
   and queued messages take their session's principal when migrating.
+- `config.max_tool_result_bytes` (default 100 KB) caps what one tool call
+  leaves in the transcript, for authored tools and connection calls alike: a
+  longer result is cut before it is stored on the action row and in the
+  transcript, ending with a note the model reads. `connection_search` holds
+  each hit's description to 2 KB and its parameter schema to 16 KB, and drops
+  its lowest-ranked hits to stay under the cap. Compaction cuts each row it
+  summarizes to the same size, so one oversized row can no longer stop it.
+  Before, one remote call could store megabytes, twice, and every later model
+  call sent them again.
 - New event `connection.searched` (query + hits).
 - Slack thread continuity (opt-in): `thread_replies true` in the channel
   block lets bare replies continue a thread the agent owns, no repeated

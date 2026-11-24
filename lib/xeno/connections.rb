@@ -105,8 +105,14 @@ module Xeno
     end
 
     # The model's index into every declared connection. Search hits carry each tool's qualified
-    # name, description, and parameter schema — everything connection_call needs.
+    # name, description, and parameter schema — everything connection_call needs. Remote servers
+    # write all three, so each is held to a size: a description past DESCRIPTION_BYTES is cut, a
+    # schema past SCHEMA_BYTES is left out with a note, and the lowest-ranked hits drop out once
+    # the result would pass config.max_tool_result_bytes.
     class ConnectionSearch < Xeno::Tool
+      DESCRIPTION_BYTES = 2 * 1024
+      SCHEMA_BYTES = 16 * 1024
+
       def self.tool_name = "connection_search"
 
       description "Search the tools available on this agent's connections (remote MCP servers). " \
@@ -119,15 +125,51 @@ module Xeno
         hits, unavailable = Connections.search(definition, query)
         session&.emit("connection.searched", { query: query, hits: hits.map(&:qualified_name) })
 
-        payload = { tools: hits.map { |tool|
-          { name: tool.qualified_name, description: tool.description, parameters: tool.input_schema }
-        } }
+        payload = { tools: hits.map { |tool| hit(tool) } }
         payload[:unavailable] = unavailable if unavailable.any?
         if hits.empty?
           payload[:connections] = definition.connections.values.to_h { |c| [ c.name, c.description ] }
           payload[:note] = "No tools matched. Try other words, or search with an empty query to list everything."
         end
-        payload
+        fit(payload)
+      end
+
+      private
+
+      def hit(tool)
+        description = tool.description
+        if description.bytesize > DESCRIPTION_BYTES
+          description = "#{ToolResult.cut(description, DESCRIPTION_BYTES)}… [description truncated]"
+        end
+        schema_bytes = JSON.generate(tool.input_schema).bytesize
+        if schema_bytes > SCHEMA_BYTES
+          return { name: tool.qualified_name, description: description, parameters: nil,
+                   note: "Parameter schema left out: #{schema_bytes} bytes, over the #{SCHEMA_BYTES}-byte limit." }
+        end
+
+        { name: tool.qualified_name, description: description, parameters: tool.input_schema }
+      end
+
+      # Drops the lowest-ranked hits until the payload fits config.max_tool_result_bytes, and says
+      # how many were left out. The size is worked out once, not regenerated per dropped hit.
+      def fit(payload)
+        limit = Xeno.config.max_tool_result_bytes
+        tools = payload[:tools]
+        return payload if limit.nil? || tools.empty? || JSON.generate(payload).bytesize <= limit
+
+        sizes = tools.map { |tool| JSON.generate(tool).bytesize }
+        size = JSON.generate(payload.merge(note: left_out_note(tools.size, limit))).bytesize
+        kept = tools.size
+        while kept.positive? && size > limit
+          kept -= 1
+          size -= sizes[kept] + (kept.positive? ? 1 : 0) # the hit and the comma before it
+        end
+        payload.merge(tools: tools.first(kept), note: left_out_note(tools.size - kept, limit))
+      end
+
+      def left_out_note(count, limit)
+        "#{count} more matching tools were left out to keep this result under #{limit} bytes. " \
+          "Search with narrower words to see them."
       end
     end
 

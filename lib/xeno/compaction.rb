@@ -73,6 +73,8 @@ module Xeno
       response.content.to_s
     end
 
+    # Each row is cut to config.max_tool_result_bytes, so one oversized row (stored before the
+    # limit, or a long user message) can never stop the summary call.
     def render_compaction_transcript(rows)
       rows.map { |row|
         parts = [ "#{row.role}:" ]
@@ -80,7 +82,7 @@ module Xeno
         if row.respond_to?(:ruby_llm_tool_calls) && row.tool_call?
           row.ruby_llm_tool_calls.each { |call| parts << "[called #{call.name}(#{call.arguments.to_json})]" }
         end
-        parts.join(" ")
+        ToolResult.clamp(parts.join(" "), hint: nil)
       }.join("\n\n")
     end
 

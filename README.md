@@ -117,7 +117,7 @@ Xeno.connection :linear do
 end
 ```
 
-Remote tools stay out of the model's toolset: the model finds them with the built-in `connection_search` tool and runs them with `connection_call` as `linear__search_issues`, so the context stays small however many connections you declare. The connection's `approval` policy (default `:always`) gates every call with the same parking machinery as authored tools — the approval record carries the qualified tool name and the model's arguments, and a resumed session reconnects on its own. [docs/connections.md](docs/connections.md) has the full guide.
+Remote tools stay out of the model's toolset: the model finds them with the built-in `connection_search` tool and runs them with `connection_call` as `linear__search_issues`, so the context stays small however many connections you declare. Every tool result, remote or authored, is cut at `config.max_tool_result_bytes` (100 KB by default), with a note the model reads. The connection's `approval` policy (default `:always`) gates every call with the same parking machinery as authored tools — the approval record carries the qualified tool name and the model's arguments, and a resumed session reconnects on its own. [docs/connections.md](docs/connections.md) has the full guide.
 
 ## Slack
 

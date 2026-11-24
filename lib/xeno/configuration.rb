@@ -49,6 +49,11 @@ module Xeno
     # `stopping?` (Solid Queue implements it; adapters that don't return false).
     attr_accessor :stopping_check
 
+    # The most bytes one tool or connection result keeps in the transcript and on its action row.
+    # A longer result keeps its start and ends with a note the model reads; compaction cuts each
+    # row it summarizes to the same size. nil = unlimited.
+    attr_accessor :max_tool_result_bytes
+
     # Inbound attachment caps, checked before a byte is stored. max_attachment_bytes: nil =
     # unlimited size. attachment_content_types: an allow list of MIME types ("image/*" prefix
     # globs work); nil = any type. max_attachments_per_message: how many files one message may
@@ -87,6 +92,7 @@ module Xeno
       @compaction_context_window = nil
       @compaction_tail_turns = 2
       @stopping_check = nil
+      @max_tool_result_bytes = 100 * 1024
       @max_attachment_bytes = 10 * 1024 * 1024
       @attachment_content_types = %w[
         image/png image/jpeg image/gif image/webp

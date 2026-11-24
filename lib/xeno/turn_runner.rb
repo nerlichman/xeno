@@ -403,7 +403,8 @@ module Xeno
 
     # A raising tool must not reach the queue's retry ladder — without the action-row checkpoint
     # every retry would re-execute it. The exception becomes an error tool result the model can
-    # recover from, and the failed action replays like any other checkpoint.
+    # recover from, and the failed action replays like any other checkpoint. Whatever the result,
+    # it is held to config.max_tool_result_bytes before it is stored (see Xeno::ToolResult).
     def execute_action(action, call)
       tool_class = definition.tools[call.name] || framework_tools[call.name]
       failure = nil
@@ -432,6 +433,7 @@ module Xeno
         else
           JSON.generate({ error: "unknown tool: #{call.name}" })
         end
+      content = ToolResult.clamp(content)
 
       turn.heartbeat!(token)
       ActiveRecord::Base.transaction do

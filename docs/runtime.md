@@ -120,6 +120,23 @@ promise: a call reported as interrupted may have taken effect, and a result lost
 between the body returning and its commit is gone. Model calls stay at-least-once: an
 interrupted step repeats its model call.
 
+## Tool result size
+
+What one tool call leaves in the transcript is capped at `config.max_tool_result_bytes`
+(default 100 KB), for authored tools and connection calls alike, whichever MCP client
+served the call. A longer result is cut on a character boundary before anything is
+stored, so the action row and the transcript row hold the same bytes, and it ends with
+a note the model reads:
+
+```
+[Truncated: 102400 of 2000000 bytes shown. Ask for a narrower query or the next page.]
+```
+
+`connection_search` holds each hit's description to 2 KB and its parameter schema to
+16 KB (a larger schema is left out, with a note), and drops its lowest-ranked hits once
+the result would pass the cap, saying how many. A cap, not a transform: whatever fits
+passes through as the tool returned it. `nil` turns it off.
+
 ## Parking
 
 A blocking action (unapproved gated tool, unanswered `ask_question`) flips the action
@@ -314,10 +331,11 @@ Long transcripts are compacted **between turns** by summarize-and-replace:
   summarized by a throwaway call to the active model and REPLACED — the summary is
   written into the earliest compacted row (id/created_at ordering both keep it in
   place) as a `[Conversation summary — …]` user row.
-- **Caveats** — the summary call sends the compacted span verbatim (no per-message
-  truncation), so pathologically large single messages can stress the summarizer's
-  own window. Compacted content is gone from the transcript; the events and action
-  rows remain the audit trail.
+- **Caveats** — the summary call cuts each compacted row to
+  `max_tool_result_bytes`, so one oversized row (stored before the cap, or a long user
+  message) cannot stop a compaction; many large rows together can still stress the
+  summarizer's own window. Compacted content is gone from the transcript; the events
+  and action rows remain the audit trail.
 
 Instrumentation spans: `xeno.turn`, `xeno.step`, `xeno.action`
 (ActiveSupport::Notifications).

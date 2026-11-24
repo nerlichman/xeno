@@ -21,6 +21,15 @@ end
 | `turn_stale_after` | `5.minutes` | A running turn with an older heartbeat is presumed dead and reclaimable. |
 | `heartbeat_interval` | a quarter of `turn_stale_after` | Heartbeat cadence during model calls and tool bodies. |
 
+## Tool results
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `max_tool_result_bytes` | `100.kilobytes` | The most bytes one tool or connection result keeps in the transcript. A longer result keeps its start and ends with a note the model reads; compaction cuts each row it summarizes to the same size. `nil`: unlimited. |
+
+`connection_search` also holds each hit's description to 2 KB and its parameter schema
+to 16 KB, and drops its lowest-ranked hits to stay under the limit.
+
 ## Budgets
 
 | Setting | Default | Meaning |
