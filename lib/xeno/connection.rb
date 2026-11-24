@@ -65,10 +65,13 @@ module Xeno
     #   transport :http, url: "https://mcp.example.com/mcp"
     #   transport :stdio, command: ["npx", "-y", "@example/mcp-server"]
     #
+    # +:http+ waits up to +timeout:+ seconds for each response (default 30) and +open_timeout:+
+    # seconds to connect (default 10).
+    #
     # +:stdio+ spawns the command as a child of this process; it dies with the process, which is
     # exactly right — a parked session holds no connection. The child sees only the variables in
     # +env:+ plus a few basics such as PATH and HOME; +inherit_env: true+ hands it this process's
-    # whole environment.
+    # whole environment. +read_timeout:+ bounds each response (default 30 seconds).
     def transport(kind = nil, **options)
       unless kind.nil?
         @transport_kind = kind.to_sym
@@ -161,21 +164,21 @@ module Xeno
       tools.find { |tool| tool.name == bare_name }
     end
 
-    # Calls a remote tool and returns model-readable content. A transport-shaped failure drops
-    # the process-wide client and retries once on a fresh connection; the second failure raises
-    # (connection_call converts it into an error tool result).
+    # Calls a remote tool and returns model-readable content. A transport failure on a connected
+    # client drops it and retries once on a fresh connection. A failed connect raises at once, and
+    # so does a timeout, since the server may still be running the call (connection_call converts
+    # either into an error tool result).
     def call_tool(bare_name, arguments)
-      reconnected = false
+      client = Connections.pool.client(self)
       begin
-        response = Connections.pool.client(self).call_tool(name: bare_name, arguments: arguments)
-        format_result(response)
-      rescue MCP::Client::RequestHandlerError
-        raise if reconnected
+        response = client.call_tool(name: bare_name, arguments: arguments)
+      rescue MCP::Client::RequestHandlerError => e
+        raise if timed_out?(e)
 
-        reconnected = true
         Connections.pool.drop(name)
-        retry
+        response = Connections.pool.client(self).call_tool(name: bare_name, arguments: arguments)
       end
+      format_result(response)
     end
 
     def discover_tools(client) # :nodoc: called by the pool under its lock
@@ -198,19 +201,18 @@ module Xeno
       end
     end
 
+    # A connected client. A failed connect closes its transport, so a stdio child spawned for it
+    # does not outlive the attempt.
     def build_client # :nodoc:
-      case @transport_kind
-      when :http
-        MCP::Client.new(transport: MCP::Client::HTTP.new(url: @transport_options[:url], headers: resolved_headers))
-      when :stdio
-        command = Array(@transport_options[:command]).map(&:to_s)
-        transport = MCP::Client::Stdio.new(
-          command: command.first, args: command.drop(1),
-          env: @transport_options[:env], inherit_env: @transport_options.fetch(:inherit_env, false),
-          read_timeout: @transport_options.fetch(:read_timeout, 30)
-        )
-        MCP::Client.new(transport: transport)
-      end.tap(&:connect)
+      transport = build_transport
+      MCP::Client.new(transport: transport).tap(&:connect)
+    rescue StandardError => e
+      begin
+        transport&.close
+      rescue StandardError
+        nil
+      end
+      raise e
     end
 
     # The pool rebuilds the client when the declaration changed underneath it (dev reload).
@@ -219,6 +221,30 @@ module Xeno
     end
 
     private
+
+    def build_transport
+      case @transport_kind
+      when :http
+        timeout = @transport_options.fetch(:timeout, 30)
+        open_timeout = @transport_options.fetch(:open_timeout, 10)
+        MCP::Client::HTTP.new(url: @transport_options[:url], headers: resolved_headers) do |faraday|
+          faraday.options.timeout = timeout
+          faraday.options.open_timeout = open_timeout
+        end
+      when :stdio
+        command = Array(@transport_options[:command]).map(&:to_s)
+        MCP::Client::Stdio.new(
+          command: command.first, args: command.drop(1),
+          env: @transport_options[:env], inherit_env: @transport_options.fetch(:inherit_env, false),
+          read_timeout: @transport_options.fetch(:read_timeout, 30)
+        )
+      end
+    end
+
+    # The SDK reports an HTTP timeout with Faraday's error inside and a stdio one by its message.
+    def timed_out?(error)
+      error.original_error.is_a?(Faraday::TimeoutError) || error.message.start_with?("Timed out")
+    end
 
     def transport_problems
       case @transport_kind

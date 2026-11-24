@@ -22,8 +22,10 @@ end
 
 - `description` is **required** and model-facing: `connection_search` matches against it, so
   write it in the words the model would search for.
-- `transport :http, url:` speaks Streamable HTTP; `transport :stdio, command: [...]` spawns
-  the server as a child of this process (options: `env:`, `inherit_env:`, `read_timeout:`).
+- `transport :http, url:` speaks Streamable HTTP (options: `timeout:`, the seconds to wait
+  for each response, default 30, and `open_timeout:`, the seconds to connect, default 10);
+  `transport :stdio, command: [...]` spawns the server as a child of this process (options:
+  `env:`, `inherit_env:`, `read_timeout:`, default 30 seconds).
   The child does not inherit this process's environment: it gets `HOME`, `LOGNAME`, `PATH`,
   `SHELL`, `TERM`, `USER`, `GEM_HOME` and `GEM_PATH`, plus whatever `env:` sets. Pass a
   token or proxy setting the server needs through `env:`, or set `inherit_env: true` to
@@ -122,7 +124,8 @@ land.
 Nothing about a connection is serialized into session state. The client lives per process and
 connects on first use; a parked session holds no connection at all, and a resume in a fresh
 process re-discovers and reconnects on its own. `:stdio` children die with the process —
-parking or killing a worker orphans nothing.
+parking or killing a worker orphans nothing — and a connection attempt that fails, a hung
+handshake included, closes the child it started.
 
 The park → crash → resume arc holds for connection calls exactly as for authored tools: the
 approval is a database row, and `tools/call` runs in whichever process resumes the turn. A
@@ -134,8 +137,15 @@ model reads that its outcome is unknown (see "Crashes during a tool call" in
 
 Every failure — server down or unreachable, HTTP 401, unknown tool, arguments failing the
 server's schema, a tool body raising server-side — becomes an error tool result the model can
-read and recover from. It never crashes the turn. A transport error drops the process-wide
-client and retries once on a fresh connection before giving up.
+read and recover from. It never crashes the turn. A transport error on a connected client
+drops it and retries once on a fresh connection before giving up. A timeout is not retried:
+the server may still be running the call, so sending it again could run it twice.
+
+Each connection connects on its own, so a slow server never holds up another connection's
+discovery or calls. A connection that fails to connect or to list its tools is unavailable
+for 30 seconds: until then `connection_search` reports it at once and `connection_call`
+answers with the same error, without waiting on the server again. The next use after that
+tries again.
 
 Remote tools whose names break MCP's naming rule (`[A-Za-z0-9_.-]`, 1 to 128 characters) or
 whose schemas fail JSON Schema meta-validation are skipped at discovery with a logged warning:

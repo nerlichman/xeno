@@ -20,7 +20,13 @@ after the API has held still through early-adopter feedback.
   the model-authored arguments, and nothing about a connection is serialized:
   a resumed session reconnects on first use. Remote tools whose names break
   MCP's naming rule are skipped at discovery with a warning, like tools with
-  invalid schemas. Guide: docs/connections.md.
+  invalid schemas. Each connection connects under its own lock, so a slow
+  server never holds up another; a failed connect closes the stdio child it
+  started; and a connection that fails to connect or list its tools is
+  reported unavailable at once for 30 seconds instead of costing a timeout per
+  search. `transport :http` takes `timeout:` (default 30 seconds per response)
+  and `open_timeout:` (default 10). A timed-out call is not sent again.
+  Guide: docs/connections.md.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
 - `approvers ->(ctx) { ... }` on a tool or a connection lets people other than

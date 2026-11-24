@@ -8,23 +8,32 @@ module Xeno
   module Connections
     # Clients and discovered tool lists live per process, keyed by connection name — nothing is
     # serialized into durable state, so a resume in a fresh process reconnects on first use.
-    # The lock is held through connect and discovery: first use per connection is the only
-    # contended moment, and duplicate stdio children would be worse than a short wait.
+    # Each connection connects and discovers under its own lock, so one slow server never holds
+    # up another and a stdio server is never spawned twice. A failed connect or discovery is
+    # remembered for FAILURE_TTL seconds: until then the connection raises the same error at
+    # once, so a dead server costs one timeout per window.
     class Pool
+      FAILURE_TTL = 30
+
+      Slot = Struct.new(:fingerprint, :lock, :client, :tools, :failure, :retry_at)
+
       def initialize
         @entries = {}
         @mutex = Mutex.new
       end
 
       def client(connection)
-        @mutex.synchronize { entry(connection)[:client] ||= connection.build_client }
+        slot = entry(connection)
+        slot.lock.synchronize { slot.client ||= attempt(slot) { connection.build_client } }
       end
 
       def tools(connection)
-        @mutex.synchronize do
-          slot = entry(connection)
-          slot[:client] ||= connection.build_client
-          slot[:tools] ||= connection.discover_tools(slot[:client])
+        slot = entry(connection)
+        slot.lock.synchronize do
+          slot.tools ||= attempt(slot) do
+            slot.client ||= connection.build_client
+            connection.discover_tools(slot.client)
+          end
         end
       end
 
@@ -33,25 +42,45 @@ module Xeno
       end
 
       def reset!
-        @mutex.synchronize do
-          @entries.each_value { |slot| close(slot) }
-          @entries.clear
-        end
+        slots = @mutex.synchronize { @entries.values.tap { @entries.clear } }
+        slots.each { |slot| close(slot) }
       end
 
       private
 
-      # A changed declaration (dev reload) invalidates the entry.
+      # A changed declaration (dev reload) invalidates the entry. The pool-wide lock covers only
+      # this lookup.
       def entry(connection)
-        slot = @entries[connection.name]
-        return slot if slot && slot[:fingerprint] == connection.fingerprint
+        stale = nil
+        slot = @mutex.synchronize do
+          current = @entries[connection.name]
+          next current if current && current.fingerprint == connection.fingerprint
 
-        close(@entries[connection.name])
-        @entries[connection.name] = { fingerprint: connection.fingerprint }
+          stale = current
+          @entries[connection.name] = Slot.new(connection.fingerprint, Mutex.new)
+        end
+        close(stale)
+        slot
+      end
+
+      # Runs a connect or a discovery under the slot's lock. A failure closes the slot's client
+      # and is raised again, without trying, until its window ends.
+      def attempt(slot)
+        raise slot.failure if slot.failure && Time.now < slot.retry_at
+
+        begin
+          yield.tap { slot.failure = nil }
+        rescue StandardError => e
+          close(slot)
+          slot.client = nil
+          slot.failure = e
+          slot.retry_at = Time.now + FAILURE_TTL
+          raise
+        end
       end
 
       def close(slot)
-        slot&.dig(:client)&.transport&.close
+        slot&.client&.transport&.close
       rescue StandardError
         nil # a dropped client is already gone as far as the runtime cares
       end
