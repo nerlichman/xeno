@@ -81,8 +81,11 @@ after the API has held still through early-adopter feedback.
 ### Changed
 
 - xeno runs on the released RubyLLM 2.2 (`ruby_llm ~> 2.2`) instead of a pinned
-  git commit, and requires Rails 8.1.4 or newer, the first release whose JSON
-  decoding works with json 3. The scaffold Gemfile no longer pins `ruby_llm`.
+  git commit, and requires Rails 8.1.4.1 or newer: 8.1.4 is the first release
+  whose JSON decoding works with json 3, and 8.1.4.1 keeps an
+  `ActionController::Live` stream from blocking when it is closed or aborted
+  with a full buffer, which the event stream endpoint relies on. The scaffold
+  Gemfile no longer pins `ruby_llm`.
   Existing installs need the new migrations (`bin/rails xeno:install:migrations`
   then `db:migrate`): the per-attempt usage ledger is now `ruby_llm_usages`, its
   operation check accepts every operation RubyLLM 2.2 records, and the RubyLLM
