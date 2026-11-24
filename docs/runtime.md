@@ -114,9 +114,10 @@ that finds a `running` action never runs the call again: the action becomes
 {"interrupted":true,"error":"The call did not finish, so its outcome is unknown. Check before repeating any side effect."}
 ```
 
-Settling a turn (cancel, reset, the poison guard, a schedule park) records a started
-call the same way, never as denied. Calls that never started still run on recovery;
-calls with invalid arguments or an unknown name never start. What this does not
+Settling a turn (cancel, reset, the poison guard, a schedule park, a worker whose
+model provider has no key) records a started call the same way, never as denied.
+Calls that never started still run on recovery; calls with invalid arguments or an
+unknown name never start. What this does not
 promise: a call reported as interrupted may have taken effect, and a result lost
 between the body returning and its commit is gone. Model calls stay at-least-once: an
 interrupted step repeats its model call.

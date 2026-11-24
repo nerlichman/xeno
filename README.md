@@ -32,8 +32,21 @@ Standalone, from nothing:
 ```bash
 xeno new my-agent && cd my-agent
 bundle install
+echo 'ANTHROPIC_API_KEY=your-key' >> .env   # your model provider's key
 xeno server
 ```
+
+Before `xeno server`, uncomment the two lines in `agent/agent.rb` that pass the key to RubyLLM and pick a model:
+
+```ruby
+RubyLLM.configure { |c| c.anthropic_api_key = ENV["ANTHROPIC_API_KEY"] }
+
+Xeno.agent do
+  model "claude-sonnet-4-6"
+end
+```
+
+Any RubyLLM provider works the same way. With no `model` line the agent uses RubyLLM's default model, which runs on OpenAI and needs `OPENAI_API_KEY`. Until the key is set, `xeno info` warns and a message is answered with these steps instead of a reply.
 
 One process: web and jobs in the same Puma, SQLite, no external services. The dev chat UI is at `http://localhost:3000/agent/dev`.
 
@@ -46,6 +59,12 @@ bin/rails db:migrate
 ```
 
 The generator creates `agent/` at your app root and mounts the engine at `/agent`. It also copies ActiveStorage's migrations, since RubyLLM keeps message attachments there and loads them with every transcript. Tools are your domain code: they call your models, policies, and credentials directly, with no connector layer in between.
+
+Give RubyLLM your provider's key the same way, in `agent/agent.rb` or an initializer, reading it from the environment or `Rails.application.credentials`:
+
+```ruby
+RubyLLM.configure { |c| c.anthropic_api_key = ENV["ANTHROPIC_API_KEY"] }
+```
 
 ## A minimal example
 

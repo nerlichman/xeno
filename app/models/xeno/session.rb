@@ -58,6 +58,9 @@ module Xeno
     # defer_transcript: the turn row carries the messages and the runner writes them at claim time.
     # Required whenever an earlier turn may still be mid-flight — appending user rows behind
     # unanswered tool calls would wedge every later generate.
+    #
+    # Raises Xeno::ProviderNotConfigured, and stages nothing, when the model's provider is missing
+    # a setting such as its API key.
     def stage_turn!(messages, principal: self.principal, definition: Xeno.definition, emit_received: true,
                     defer_transcript: false)
       # Not Array(): a single attachment-carrying message is a Hash, which Array() would split
@@ -80,6 +83,8 @@ module Xeno
         emit("turn.started", { turn_id: turn.id, sequence: turn.sequence })
         turn
       end
+    rescue RubyLLM::ConfigurationError => e
+      raise ProviderSetup.error(definition, e)
     end
 
     # The channel entry point for follow-up messages. +principal+ is who sent it (default: the
@@ -235,15 +240,15 @@ module Xeno
     # result in the transcript. Without this the unanswered rows make every later generate a
     # provider 400 and the session is bricked. A completed action injects its recorded output, a
     # call that started without recording one settles as interrupted, and everything else gets a
-    # denial, recorded on the action row.
+    # denial, recorded on the action row. It works on the transcript rows, without building the
+    # model's chat, so it settles even when the provider is missing its key.
     def settle_unanswered_tool_calls!(turn, reason:)
       chat_record = Chat.find(chat_id)
-      llm = chat_record.to_llm
-      last_assistant = llm.messages.reverse.find { |m| m.role == :assistant }
-      return unless last_assistant&.tool_call?
+      last_assistant = chat_record.messages_association.where(role: "assistant").last
+      return unless last_assistant
 
-      answered = llm.messages.select { |m| m.role == :tool }.map(&:tool_call_id).compact.to_set
-      last_assistant.tool_calls.values.reject { |call| answered.include?(call.id) }.each do |call|
+      last_assistant.ruby_llm_tool_calls.where(result_id: nil).order(:id).each do |tool_call|
+        call = tool_call.to_llm
         action = turn.actions.find_by(tool_call_id: call.id)
         open = action&.pending_approval?
         if action&.completed?
@@ -259,7 +264,7 @@ module Xeno
 
         transaction do
           action.update!(status: status, output: { "content" => content }) if action && status != "completed"
-          chat_record.add_message(role: :tool, content: content, tool_call_id: call.id)
+          tool_call.update!(result: chat_record.messages_association.create!(role: "tool", content: content))
         end
         emit("interaction.settled", action.interaction_event_data.merge(outcome: "cancelled", responder: nil)) if open
         emit("call.settled", Action.settled_event_data(turn, call, action, status))

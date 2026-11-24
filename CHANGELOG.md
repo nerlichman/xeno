@@ -251,6 +251,15 @@ after the API has held still through early-adopter feedback.
   whose model calls and tools were quick ran to the end with the cancel
   ignored. A tool already running finishes first, and calls left without a
   result are settled as denied.
+- A message to an agent whose model's provider has no API key gets the setup
+  steps instead of a raw 500: the environment variable to set and the
+  `RubyLLM.configure` line for `agent/agent.rb`. HTTP answers 503 with the
+  steps as its `error`, the dev UI shows them, and Slack replies with them in
+  the thread; no session or turn starts. A worker that lacks the key fails the
+  turn with the same steps as its error instead of retrying it, and settles
+  the calls the turn left unanswered as denied, so the session's next turn
+  starts from a whole transcript. `xeno info` warns while the key is missing,
+  and the README quick start has the key step.
 
 ## [0.0.2] - 2026-08-13
 

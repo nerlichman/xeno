@@ -34,6 +34,9 @@ module Xeno
       Attachments.purge!(Attachments.blobs_of(message))
       render json: { error: "continuation_token already in use by an active session" },
              status: :conflict
+    rescue Xeno::ProviderNotConfigured => e
+      Attachments.purge!(Attachments.blobs_of(message))
+      render json: { error: e.message }, status: :service_unavailable
     rescue Xeno::Error => e
       Attachments.purge!(Attachments.blobs_of(message))
       render json: { error: e.message }, status: :unprocessable_entity
@@ -59,6 +62,9 @@ module Xeno
       joined = turn && !turn.previously_new_record?
       render json: { session_id: session.id, queued: turn.nil?, turn_id: turn&.id, joined: joined || nil }.compact,
              status: :accepted
+    rescue Xeno::ProviderNotConfigured => e
+      Attachments.purge!(Attachments.blobs_of(content))
+      render json: { error: e.message }, status: :service_unavailable
     rescue Xeno::Error => e
       render json: { error: e.message }, status: :unprocessable_entity
     end

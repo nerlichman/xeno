@@ -28,6 +28,7 @@ class AgentDefinitionTest < ActiveSupport::TestCase
   end
 
   test "xeno:info renders the resolved agent" do
+    start_fake_llm # the dummy's model runs on Ollama, pointed at the fake
     output = Xeno::Info.render
 
     assert_match(/Agent: dummy/, output)

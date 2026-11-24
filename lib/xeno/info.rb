@@ -72,12 +72,13 @@ module Xeno
         end
       end
 
-      if definition.diagnostics.any?
+      diagnostics = definition.diagnostics.map { |diag| "[#{diag.level.upcase}] #{diag.message}" }
+      provider_hint = ProviderSetup.hint(definition)
+      diagnostics << "[WARNING] #{provider_hint}" if provider_hint
+      if diagnostics.any?
         lines << ""
         lines << "Diagnostics:"
-        definition.diagnostics.each do |diag|
-          lines << "  [#{diag.level.upcase}] #{diag.message}"
-        end
+        diagnostics.each { |line| lines << "  #{line}" }
       end
 
       lines.join("\n")

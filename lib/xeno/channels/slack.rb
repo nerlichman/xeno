@@ -414,6 +414,8 @@ module Xeno
           Session.start!(message: content, channel: "slack",
                          principal: principal_for(event), continuation_token: token)
         end
+      rescue Xeno::ProviderNotConfigured => e
+        reply_not_configured(event, blobs, e)
       end
 
       # An unmentioned reply in a thread the agent owns (thread_replies opt-in). A reply that
@@ -431,6 +433,15 @@ module Xeno
         return if text.empty? && blobs.empty?
 
         continue_session(session, Attachments.payload(text, blobs), principal_for(event))
+      rescue Xeno::ProviderNotConfigured => e
+        reply_not_configured(event, blobs, e)
+      end
+
+      # A message the agent cannot answer yet gets the setup steps as a thread reply instead of a
+      # turn; its files are not kept.
+      def reply_not_configured(event, blobs, error)
+        Attachments.purge!(blobs)
+        post_message(channel: event["channel"], thread_ts: event["thread_ts"] || event["ts"], text: error.message)
       end
 
       def principal_for(event)

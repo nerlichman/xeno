@@ -14,6 +14,10 @@ module Xeno
       render plain: error.message, status: :gone
     end
 
+    rescue_from Xeno::ProviderNotConfigured do |error|
+      render plain: error.message, status: :service_unavailable
+    end
+
     def index
       @sessions = Session.order(id: :desc).limit(50)
     end

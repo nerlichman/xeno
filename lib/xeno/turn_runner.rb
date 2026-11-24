@@ -82,6 +82,11 @@ module Xeno
     rescue Xeno::MaxStepsExceeded, Xeno::NoProgress => e
       fail_turn(e)
       :failed
+    rescue RubyLLM::ConfigurationError => e
+      # A missing provider key in this worker: retries would only climb the poison ladder.
+      session.settle_unanswered_tool_calls!(turn, reason: "turn failed: the model's provider is not configured")
+      fail_turn(ProviderSetup.error(definition, e))
+      :failed
     rescue Xeno::Fenced
       raise
     rescue StandardError => e

@@ -34,6 +34,10 @@ module Xeno
     end
   end
 
+  # Raised instead of starting a turn when RubyLLM cannot build the agent's model because its
+  # provider is missing a setting, usually an API key. The message says what to set and where.
+  class ProviderNotConfigured < Error; end
+
   # The per-turn runaway guard tripped.
   class MaxStepsExceeded < Error; end
 
