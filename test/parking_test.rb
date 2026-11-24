@@ -411,6 +411,27 @@ class ParkingTest < ActiveSupport::TestCase
     assert_equal "pending", turn.reload.status
   end
 
+  test "only the requester answers an approval; a session without a principal takes any answer" do
+    start_fake_llm(&charge_script)
+    definition = TestDefinition.new(tools: { "charge_card" => ChargeCard })
+    _session, turn = start_session(definition, principal: { "user" => "alice" })
+    assert_equal :parked, Xeno::TurnRunner.new(turn, definition: definition).run
+    action = turn.actions.sole
+
+    assert_raises(Xeno::ResponderRefused) do
+      Xeno::Inputs.approve!(action, principal: { "user" => "bob" }, definition: definition)
+    end
+    assert_raises(Xeno::ResponderRefused) { Xeno::Inputs.deny!(action, definition: definition) }
+    assert_equal "pending_approval", action.reload.status
+    Xeno::Inputs.approve!(action, principal: { "user" => "alice" }, definition: definition)
+    assert_equal "approved", action.reload.status
+
+    _session, open_turn = start_session(definition)
+    assert_equal :parked, Xeno::TurnRunner.new(open_turn, definition: definition).run
+    Xeno::Inputs.approve!(open_turn.actions.sole, principal: { "user" => "anyone" }, definition: definition)
+    assert_equal "approved", open_turn.actions.sole.reload.status
+  end
+
   test "resolving a non-waiting action raises" do
     start_fake_llm(&charge_script)
     definition = TestDefinition.new(tools: { "charge_card" => ChargeCard })

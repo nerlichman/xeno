@@ -140,6 +140,8 @@ When the agent parks on an approval, a Block Kit card lands in the thread — th
 - any text answers a free-form question
 - unrelated replies are held as the next message, never treated as an answer
 
+Only the person who asked can answer an approval: in a thread, that is whoever started the session. Anyone else's click gets a short note only they see and leaves the card in place, and their **approve** or **deny** reply is held like any other message. To let others answer, give the tool or connection an `approvers` policy ([docs/connections.md](docs/connections.md#who-may-answer)). Questions take an answer from anyone in the thread.
+
 Replies post at turn completion by default; `stream_replies true` in the channel block opts into post-then-edit streaming.
 
 Files shared in the thread become attachments the model can read — add the `files:read` scope to your Slack app. Size and type caps apply (see below); a file over the caps is skipped with a logged warning while the message still lands.
@@ -202,7 +204,7 @@ Every knob is listed in [docs/configuration.md](docs/configuration.md).
 
 Development with no lambda configured stays usable on localhost; everywhere else the absence of a checker is a 401.
 
-The principal is also the ownership boundary: a session belongs to the principal stamped at creation, and every session-scoped endpoint returns 404 for any other principal. See `docs/runtime.md` for the authorization rules.
+The principal is also the ownership boundary: a session belongs to the principal stamped at creation, and every session-scoped endpoint returns 404 for any other principal. Approvals follow the same rule on every channel: only the session's principal answers them, unless an `approvers` policy lets someone else. See `docs/runtime.md` for the authorization rules.
 
 ### Model registry
 

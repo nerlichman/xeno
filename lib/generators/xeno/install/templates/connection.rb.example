@@ -23,7 +23,8 @@ Xeno.connection :linear do
   allow %w[search_issues get_issue create_comment]
 
   # Gates every call through this connection: :always (default — remote tools are someone
-  # else's code), :once, :never, or a lambda that can decide without a human:
+  # else's code), :once (one approval covers later calls to that tool for the session, whatever
+  # their arguments), :never, or a lambda that can decide without a human:
   # approval ->(ctx) { ctx.tool_name.end_with?("create_comment") ? :approve : true }
   approval :once
 end

@@ -155,6 +155,31 @@ class ConnectionRunnerTest < ActiveSupport::TestCase
     assert_equal 2, charges.size
   end
 
+  test "a connection's approvers policy widens who may answer its calls" do
+    start_fake_llm do |body|
+      if FakeLLM.tool_result?(body)
+        FakeLLM.text("charged!")
+      else
+        FakeLLM.tool_call("connection_call", { tool: "billing__charge", arguments: { amount_cents: 7 } },
+                          id: "call_conn_approvers")
+      end
+    end
+    definition = definition_for(billing_connection do
+      approvers ->(ctx) { ctx.tool_name == "billing__charge" && ctx.responder == { "user" => "ops" } }
+    end)
+    session = Xeno::Session.open!(message: "go", principal: { "user" => "alice" }, definition: definition)
+    turn = session.turns.sole
+    assert_equal :parked, Xeno::TurnRunner.new(turn, definition: definition).run
+    action = turn.actions.sole
+
+    assert_raises(Xeno::ResponderRefused) do
+      Xeno::Inputs.approve!(action, principal: { "user" => "mallory" }, definition: definition)
+    end
+    Xeno::Inputs.approve!(action, principal: { "user" => "ops" }, definition: definition)
+    assert_equal :completed, Xeno::TurnRunner.new(turn.reload, definition: definition).run
+    assert_equal 1, charges.size
+  end
+
   test "an approval lambda returning :deny settles the call without a human" do
     script = ->(body) do
       if FakeLLM.tool_result?(body)

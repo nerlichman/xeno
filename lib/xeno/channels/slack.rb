@@ -321,8 +321,14 @@ module Xeno
           "user_id" => payload.dig("user", "id"),
           "team_id" => payload.dig("user", "team_id")
         }
-        resolved = resolve_input(action, decision, principal, answer: answer)
-        respond_to_interaction(payload["response_url"], interaction_outcome(action, decision, answer, principal, resolved))
+        outcome = resolve_input(action, decision, principal, answer: answer)
+        if outcome == :refused
+          respond_to_interaction(payload["response_url"], "Only the person who asked can answer this.",
+                                 replace_original: false)
+        else
+          respond_to_interaction(payload["response_url"],
+                                 interaction_outcome(action, decision, answer, principal, outcome == :resolved))
+        end
       end
 
       def interaction_outcome(action, decision, answer, principal, resolved)
@@ -338,9 +344,10 @@ module Xeno
 
       # Exactly-once resolution: the dedup claim and the resolution commit together, so a double
       # click, a race with the text protocol, or a crash between the two never double-resolves.
-      # Returns false when someone else already won.
+      # Returns :resolved, :refused (not the requester; nothing claimed), or :handled when someone
+      # else already won.
       def resolve_input(action, decision, principal, answer: nil)
-        resolved = false
+        outcome = :handled
         Dedup.transaction do
           if Dedup.claim("slack_input", action.id.to_s)
             case decision
@@ -348,23 +355,28 @@ module Xeno
             when "denied" then Inputs.deny!(action, principal: principal)
             else Inputs.answer!(action, answer, principal: principal)
             end
-            resolved = true
+            outcome = :resolved
           end
         end
-        resolved
+        outcome
+      rescue Xeno::ResponderRefused
+        :refused
       rescue Xeno::Error
-        false # the action was resolved through another door (dev UI, HTTP) first
+        :handled # the action was resolved through another door (dev UI, HTTP) first
       end
 
-      # Replaces the card message via the interaction's response_url. Delivery nicety: failures
+      # Posts to the interaction's response_url: by default the reply replaces the card; with
+      # +replace_original: false+ it is an ephemeral note to the clicker. Delivery nicety: failures
       # log and move on.
-      def respond_to_interaction(response_url, text)
+      def respond_to_interaction(response_url, text, replace_original: true)
         return if response_url.blank?
 
         uri = URI(response_url)
         request = Net::HTTP::Post.new(uri)
         request["Content-Type"] = "application/json; charset=utf-8"
-        request.body = JSON.generate({ replace_original: true, text: text })
+        body = { replace_original: replace_original, text: text }
+        body[:response_type] = "ephemeral" unless replace_original
+        request.body = JSON.generate(body)
         Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", read_timeout: 10) do |http|
           http.request(request)
         end
@@ -455,7 +467,8 @@ module Xeno
       # A reply into a waiting thread resolves the first pending input;
       # an unrelated reply is held as the next message — never an
       # auto-deny, never a forced answer.
-      # - approvals: approve/deny words resolve; anything else holds.
+      # - approvals: approve/deny words resolve when the sender may answer
+      #   (see Xeno::Inputs); anything else holds.
       # - questions with choices: match by 1-based index, label, or exact
       #   option text; no match holds.
       # - free-form questions: any text is the answer.
@@ -474,15 +487,22 @@ module Xeno
             else
               session.receive_message!(content) # held; the question stays pending
             end
-          elsif APPROVE_WORDS.include?(text.downcase)
-            resolve_input(pending, "approved", principal)
-          elsif DENY_WORDS.include?(text.downcase)
-            resolve_input(pending, "denied", principal)
+          elsif (decision = text_decision(text))
+            refused = resolve_input(pending, decision, principal) == :refused
+            session.receive_message!(content) if refused # held; the approval stays pending
           else
             session.receive_message!(content) # held; the approval stays pending
           end
         else
           session.receive_message!(content)
+        end
+      end
+
+      def text_decision(text)
+        if APPROVE_WORDS.include?(text.downcase)
+          "approved"
+        elsif DENY_WORDS.include?(text.downcase)
+          "denied"
         end
       end
 

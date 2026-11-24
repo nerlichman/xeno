@@ -55,6 +55,24 @@ module Xeno
           (superclass.respond_to?(:approval_declared?) && superclass.approval_declared?)
       end
 
+      # Who else may answer this tool's approvals. Only the requester, the person whose session
+      # asked for the call, may approve or deny it; a truthy return lets someone else answer too:
+      #
+      #   approvers ->(ctx) { ctx.responder&.dig("user_id").in?(%w[U012AB3CD U045EF6GH]) }
+      #
+      # The lambda receives an ApprovalContext whose +responder+ is the principal answering and
+      # whose +principal+ is the requester. It runs for approvals and denials alike.
+      def approvers(policy = nil)
+        unless policy.nil?
+          raise ArgumentError, "approvers takes a lambda" unless policy.respond_to?(:call)
+
+          @approvers = policy
+        end
+        return @approvers if defined?(@approvers) && @approvers
+
+        superclass.respond_to?(:approvers) ? superclass.approvers : nil
+      end
+
       # How a call to this tool reads on an approval card, one line. The default shows the tool
       # name and the raw arguments; override it to say what the call means:
       #

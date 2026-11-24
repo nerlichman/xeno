@@ -89,6 +89,24 @@ class AuthorizationTest < ActionDispatch::IntegrationTest
     assert_equal "completed", session.turns.sole.reload.status
   end
 
+  test "an approvers policy lets another principal answer through inputs, and opens nothing else" do
+    session, _token = park_as_alice
+    action_id = session.events.find_by(event_type: "input.requested").data["action_id"]
+    Xeno::Tools::ChargeCard.approvers(->(ctx) { ctx.responder == { "user" => "mallory" } })
+
+    post "/agent/v1/sessions/#{session.id}/cancel", headers: MALLORY
+    assert_response :not_found
+    perform_enqueued_jobs do
+      post "/agent/v1/sessions/#{session.id}/inputs",
+        params: { action_id: action_id, decision: "approve" }, as: :json, headers: MALLORY
+    end
+    assert_response :success
+    assert_equal({ "user" => "mallory" }, Xeno::Action.find(action_id).resolved_by)
+    assert_equal "completed", session.turns.sole.reload.status
+  ensure
+    Xeno::Tools::ChargeCard.remove_instance_variable(:@approvers)
+  end
+
   test "client-supplied continuation tokens must use the http: namespace" do
     start_fake_llm
 

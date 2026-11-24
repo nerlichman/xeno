@@ -45,6 +45,7 @@ module Xeno
       @allow = nil
       @block = nil
       @approval = nil
+      @approvers = nil
       instance_eval(&block) if block
     end
 
@@ -111,6 +112,18 @@ module Xeno
     def approval(policy = nil)
       @approval = policy unless policy.nil?
       @approval || :always
+    end
+
+    # Who else may answer this connection's approvals, as Xeno::Tool.approvers: a lambda receiving
+    # an ApprovalContext with the qualified tool name and the +responder+. Without one, only the
+    # requester answers.
+    def approvers(policy = nil)
+      unless policy.nil?
+        raise ArgumentError, "approvers takes a lambda" unless policy.respond_to?(:call)
+
+        @approvers = policy
+      end
+      @approvers
     end
 
     # Declaration problems that stop this connection from loading (surfaced as boot diagnostics).

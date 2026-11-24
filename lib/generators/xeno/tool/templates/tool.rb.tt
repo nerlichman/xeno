@@ -4,7 +4,7 @@ class Xeno::Tools::<%= class_name %> < Xeno::Tool
 
   # Gate anything irreversible or externally visible:
   # approval :always          # ask every time
-  # approval :once            # ask once per session
+  # approval :once            # ask until approved; later calls in the session run unasked
   # approval ->(ctx) { ctx.principal&.dig("role") != "admin" }
 
   def execute(input:)

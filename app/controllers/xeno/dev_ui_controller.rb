@@ -6,6 +6,10 @@ module Xeno
   class DevUiController < ApplicationController # :nodoc:
     before_action :ensure_development
 
+    rescue_from Xeno::ResponderRefused do |error|
+      render plain: error.message, status: :forbidden
+    end
+
     def index
       @sessions = Session.order(id: :desc).limit(50)
     end

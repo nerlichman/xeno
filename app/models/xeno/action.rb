@@ -19,5 +19,11 @@ module Xeno
         action.input = input || tool_call.arguments
       end
     end
+
+    # The principal whose turn asked for this call. Turns carry no principal of their own yet,
+    # so this is the session's.
+    def requester
+      turn.session.principal
+    end
   end
 end

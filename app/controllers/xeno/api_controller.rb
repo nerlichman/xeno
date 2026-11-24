@@ -19,6 +19,10 @@ module Xeno
       render json: { error: error.message }, status: :conflict
     end
 
+    rescue_from Xeno::ResponderRefused do |error|
+      render json: { error: error.message }, status: :forbidden
+    end
+
     # The development fallback principal (no auth lambda configured). It matches every session — in
     # development only — so the dev UI and localhost curl stay usable.
     DEV_PRINCIPAL = { "user" => "dev" }.freeze

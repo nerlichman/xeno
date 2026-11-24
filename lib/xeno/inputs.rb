@@ -4,18 +4,22 @@ module Xeno
   # Resolves parked work: approvals, denials, and question answers. Each resolution updates its
   # action; when nothing on the turn still awaits input, the turn flips back to pending and the
   # resume job enqueues. A parked session holds no process — this is the only way back in.
+  #
+  # Approvals answer to one rule on every door (Slack, HTTP, the dev UI): the +principal+ answering
+  # must be the requester, unless the tool's or connection's +approvers+ policy lets them. A
+  # session without a principal (single-tenant mode) skips the check. Questions take any answer.
   module Inputs # :nodoc:
     module_function
 
-    def approve!(action, principal: nil)
-      resolve(action) do
+    def approve!(action, principal: nil, definition: Xeno.definition)
+      resolve(action, principal, definition) do
         action.update!(status: "approved", resolved_at: Time.current, resolved_by: principal)
         mirror_decision(action, "approved")
       end
     end
 
-    def deny!(action, reason: nil, principal: nil)
-      resolve(action) do
+    def deny!(action, reason: nil, principal: nil, definition: Xeno.definition)
+      resolve(action, principal, definition) do
         content = JSON.generate({ denied: true, reason: reason || "denied by user" })
         action.update!(
           status: "denied",
@@ -27,10 +31,10 @@ module Xeno
       end
     end
 
-    def answer!(action, answer, principal: nil)
+    def answer!(action, answer, principal: nil, definition: Xeno.definition)
       raise ArgumentError, "not a question: #{action.tool_name}" unless action.kind == "question"
 
-      resolve(action) do
+      resolve(action, principal, definition) do
         action.update!(
           status: "completed",
           output: { "content" => JSON.generate({ answer: answer }) },
@@ -38,6 +42,50 @@ module Xeno
           resolved_by: principal
         )
       end
+    end
+
+    # Whether +principal+ may answer +action+: the requester always may, a session without a
+    # principal lets anyone, and otherwise the approvers policy decides.
+    def permitted?(action, principal, definition: Xeno.definition)
+      requester = action.requester
+      requester.nil? || same_principal?(requester, principal) || approver?(action, principal, definition: definition)
+    end
+
+    # Whether the tool's or connection's approvers policy lets +principal+ answer +action+. A
+    # raising policy refuses.
+    def approver?(action, principal, definition: Xeno.definition)
+      policy = approvers_policy(action.tool_name, definition)
+      return false unless policy
+
+      context = ApprovalContext.new(
+        session: action.turn.session, turn: action.turn,
+        tool_name: action.tool_name, arguments: action.input,
+        principal: action.requester, responder: principal.as_json
+      )
+      policy.call(context) ? true : false
+    rescue StandardError => e
+      Rails.logger.warn("xeno: approvers policy for #{action.tool_name} raised #{e.class}: #{e.message} — refused")
+      false
+    end
+
+    # Slack identities are a user in a workspace; the rest compare whole, the way session
+    # ownership does.
+    def same_principal?(requester, responder)
+      requester = requester.as_json
+      responder = responder.as_json
+      return requester == responder unless requester.is_a?(Hash) && requester["type"] == "slack"
+
+      responder.is_a?(Hash) && responder["type"] == "slack" &&
+        requester.values_at("user_id", "team_id") == responder.values_at("user_id", "team_id")
+    end
+
+    def approvers_policy(tool_name, definition)
+      tool_class = definition.tools[tool_name.to_s]
+      return tool_class.approvers if tool_class.respond_to?(:approvers)
+      return nil unless definition.respond_to?(:connections) && definition.connections.any?
+
+      connection, = Connections.resolve(definition, tool_name)
+      connection&.approvers
     end
 
     # The action row stays authoritative (kind, payload, who, when); the decision is mirrored onto
@@ -50,13 +98,16 @@ module Xeno
       record&.update!(approval: decision)
     end
 
-    # Guards the state, applies the resolution, and resumes when the turn has nothing left to wait
-    # for. Resolution, status flip, and resume enqueue commit in one transaction, so on a DB-backed
-    # queue a crash cannot separate "approved" from "job exists". Backends that defer or lose the
-    # enqueue fall back to the reaper.
-    def resolve(action)
+    # Guards the state and the responder, applies the resolution, and resumes when the turn has
+    # nothing left to wait for. Resolution, status flip, and resume enqueue commit in one
+    # transaction, so on a DB-backed queue a crash cannot separate "approved" from "job exists".
+    # Backends that defer or lose the enqueue fall back to the reaper.
+    def resolve(action, principal, definition)
       unless action.status == "pending_approval"
         raise Xeno::Error, "action #{action.id} is not awaiting input (status: #{action.status})"
+      end
+      if action.kind == "tool" && !permitted?(action, principal, definition: definition)
+        raise Xeno::ResponderRefused
       end
 
       ActiveRecord::Base.transaction do

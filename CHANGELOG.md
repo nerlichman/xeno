@@ -21,6 +21,10 @@ after the API has held still through early-adopter feedback.
   a resumed session reconnects on first use. Guide: docs/connections.md.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
+- `approvers ->(ctx) { ... }` on a tool or a connection lets people other than
+  the requester answer its approvals; the lambda sees the `responder` on the
+  ApprovalContext. A principal it allows may also answer through
+  `POST /v1/sessions/:id/inputs` on a session it does not own.
 - New event `connection.searched` (query + hits).
 - Slack thread continuity (opt-in): `thread_replies true` in the channel
   block lets bare replies continue a thread the agent owns, no repeated
@@ -98,6 +102,15 @@ after the API has held still through early-adopter feedback.
   when the answers to one park disagree, the denial wins. The Slack and dev UI
   approval cards now say that approving covers later calls, and
   docs/connections.md no longer says the opposite.
+- Only the requester may answer an approval: the principal of the session that
+  asked for the call, compared by user and workspace on Slack and as a whole
+  principal elsewhere. The rule sits in `Xeno::Inputs`, so Slack buttons, Slack
+  replies, the HTTP inputs endpoint and the dev UI all apply it; a refused
+  answer raises `Xeno::ResponderRefused` (HTTP 403). A Slack click from anyone
+  else gets a short note only they see and the card stays; their approve or
+  deny reply is held like any other message. Sessions without a principal
+  (single-tenant mode) and questions are unchanged. Code that calls
+  `Xeno::Inputs.approve!`/`deny!` directly passes the session's principal.
 
 ### Fixed
 

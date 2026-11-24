@@ -97,9 +97,10 @@ envelope when you need one. `fake.requests` records every parsed body for assert
 - `assert_turn_finished(session, status: "completed")` — the latest turn's terminal
   state.
 
-Denials and questions go through the same door: `Xeno::Inputs.deny!(action)` and
-`Xeno::Inputs.answer!(action, "tuesday")` resolve a parked action exactly the way
-production channels do.
+Denials and questions go through the same door: `Xeno::Inputs.deny!(action, principal: ...)`
+and `Xeno::Inputs.answer!(action, "tuesday")` resolve a parked action exactly the way
+production channels do. Approvals and denials must come from the session's principal (or one
+an `approvers` policy allows), so pass the same principal the session started with.
 
 ## Testing durability itself
 

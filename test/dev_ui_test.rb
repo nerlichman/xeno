@@ -73,6 +73,26 @@ class DevUiTest < ActionDispatch::IntegrationTest
     assert_match(/open/, response.body)
   end
 
+  test "the dev UI cannot answer an approval someone else asked for" do
+    start_fake_llm do |body|
+      if FakeLLM.tool_result?(body)
+        FakeLLM.text("charged!")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: 100 }, id: "call_devui_foreign")
+      end
+    end
+    session = nil
+    perform_enqueued_jobs do
+      session = Xeno::Session.start!(message: "charge me", channel: "http", principal: { "user" => "alice" })
+    end
+    action = Xeno::Action.joins(:turn).where(xeno_turns: { session_id: session.id }).sole
+
+    post "/agent/dev/sessions/#{session.id}/inputs", params: { action_id: action.id, decision: "approve" }
+    assert_response :forbidden
+    assert_equal "only the person who asked can answer this", response.body
+    assert_equal "pending_approval", action.reload.status
+  end
+
   test "question actions render an answer box" do
     start_fake_llm do |body|
       if FakeLLM.tool_result?(body)

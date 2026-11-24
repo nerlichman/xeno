@@ -84,6 +84,29 @@ runs. These returns work in authored-tool approval lambdas too.
 nested fields defensively (`dig`, explicit casts) — a malicious or buggy server can declare
 one shape and the model can send another.
 
+### Who may answer
+
+Only the requester may approve or deny a call: the principal of the session that asked for
+it. That holds on every door — Slack buttons and replies, `POST /v1/sessions/:id/inputs`, and
+the dev UI. In a shared Slack thread the requester is whoever started the session, so a
+teammate's click is refused until you widen the rule. A session without a principal
+(single-tenant mode) takes an answer from anyone.
+
+An `approvers` lambda lets more people answer. It receives the ApprovalContext with the
+`responder` set to whoever is answering, and runs for approvals and denials alike:
+
+```ruby
+Xeno.connection :billing do
+  # ...
+  approval :always
+  approvers ->(ctx) { ctx.responder&.dig("user_id").in?(%w[U012AB3CD U045EF6GH]) }
+end
+```
+
+Authored tools take the same macro (`approvers ->(ctx) { ... }` in the class body). Over
+HTTP, a principal the policy allows may answer through the inputs endpoint even though the
+session belongs to someone else; every other endpoint still answers 404.
+
 ## Auth
 
 `headers { ... }` and `auth { ... }` (a bearer token) resolve fresh on every connection

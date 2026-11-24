@@ -18,6 +18,14 @@ module Xeno
     end
   end
 
+  # Raised when someone other than the requester answers an approval and no +approvers+ policy
+  # lets them. The approval stays pending.
+  class ResponderRefused < Error
+    def initialize(message = "only the person who asked can answer this")
+      super
+    end
+  end
+
   # The per-turn runaway guard tripped.
   class MaxStepsExceeded < Error; end
 

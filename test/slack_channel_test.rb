@@ -55,10 +55,11 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
       }
   end
 
-  def block_action_payload(action, action_id:, user: "U9")
+  # Clicks come from the session's starter (U7, team T1) unless a test says otherwise.
+  def block_action_payload(action, action_id:, user: "U7", team: "T1")
     {
       type: "block_actions",
-      user: { id: user, team_id: "T1" },
+      user: { id: user, team_id: team },
       response_url: "#{@fake_slack.url}/response_url",
       actions: [ {
         action_id: action_id, block_id: "xeno_input_#{action.id}",
@@ -536,25 +537,80 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     Xeno::Tools::ChargeCard.approval(:always)
   end
 
-  test "an Approve click resolves the action as the clicking user and replaces the card" do
+  test "only the requester's click resolves: another user's click is refused and the card stays" do
     charge_log = File.join(Dir.mktmpdir, "charges.txt")
     ENV["CHARGE_LOG"] = charge_log
     session, action = park_on_charge(channel: "C21", ts: "7100.1")
 
     perform_enqueued_jobs do
       signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U9"))
+      signed_interaction(block_action_payload(action, action_id: "xeno_deny", user: "U9"))
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U7", team: "T_OTHER"))
     end
     assert_response :success
+    assert_equal "pending_approval", action.reload.status, "neither approve nor deny from someone else resolves"
+    refute File.exist?(charge_log), "nothing ran"
+    assert_equal "waiting", session.reload.status
+    refusals = @fake_slack.interaction_responses
+    assert_equal [ false ] * 3, refusals.map { |r| r["replace_original"] }, "the card keeps its buttons"
+    assert_equal [ "ephemeral" ] * 3, refusals.map { |r| r["response_type"] }
+    assert_equal [ "Only the person who asked can answer this." ] * 3, refusals.map { |r| r["text"] }
 
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U7"))
+    end
     assert_equal "completed", session.turns.sole.reload.status
     assert_equal [ "charged 4200" ], File.readlines(charge_log).map(&:strip)
-    assert_equal "U9", action.reload.resolved_by["user_id"]
+    assert_equal "U7", action.reload.resolved_by["user_id"]
 
-    replacement = @fake_slack.interaction_responses.sole
+    replacement = @fake_slack.interaction_responses.last
     assert replacement["replace_original"]
-    assert_match(/Approved by <@U9>/, replacement["text"])
+    assert_match(/Approved by <@U7>/, replacement["text"])
   ensure
     ENV.delete("CHARGE_LOG")
+  end
+
+  test "approve and deny words from someone else in the thread are held, never an answer" do
+    @channel.thread_replies(true)
+    charge_log = File.join(Dir.mktmpdir, "charges.txt")
+    ENV["CHARGE_LOG"] = charge_log
+    session, action = park_on_charge(channel: "C27", ts: "7700.1")
+
+    perform_enqueued_jobs do
+      signed_post(mention_event("approve", channel: "C27", ts: "7700.2", thread_ts: "7700.1", user: "U9"))
+      signed_post(channel_message_event("no", channel: "C27", ts: "7700.3", thread_ts: "7700.1", user: "U9"))
+    end
+    assert_equal "pending_approval", action.reload.status
+    refute File.exist?(charge_log)
+    held = session.turns.where.not(id: action.turn_id).order(:sequence)
+    assert_equal [ "approve", "no" ], held.flat_map { |turn| turn.user_message["contents"] }.map(&:strip),
+      "the replies wait for the parked turn to end"
+
+    perform_enqueued_jobs do
+      signed_post(channel_message_event("approve", channel: "C27", ts: "7700.4", thread_ts: "7700.1"))
+    end
+    assert_equal "U7", action.reload.resolved_by["user_id"], "the requester's reply still answers"
+    assert_equal [ "charged 4200" ], File.readlines(charge_log).map(&:strip)
+  ensure
+    ENV.delete("CHARGE_LOG")
+  end
+
+  test "an approvers policy lets a named second user answer" do
+    Xeno::Tools::ChargeCard.approvers(->(ctx) { ctx.responder["user_id"] == "U9" && ctx.principal["user_id"] == "U7" })
+    session, action = park_on_charge(channel: "C28", ts: "7800.1")
+
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U10"))
+    end
+    assert_equal "pending_approval", action.reload.status, "the policy widens to U9 only"
+
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U9"))
+    end
+    assert_equal "U9", action.reload.resolved_by["user_id"]
+    assert_equal "completed", session.turns.sole.reload.status
+  ensure
+    Xeno::Tools::ChargeCard.remove_instance_variable(:@approvers)
   end
 
   test "a Deny click denies without executing" do
@@ -590,11 +646,11 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     session, action = park_on_charge(channel: "C24", ts: "7400.1")
 
     perform_enqueued_jobs do
-      signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U9"))
-      signed_interaction(block_action_payload(action, action_id: "xeno_approve", user: "U10"))
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve"))
+      signed_interaction(block_action_payload(action, action_id: "xeno_deny"))
     end
 
-    assert_equal "U9", action.reload.resolved_by["user_id"], "the first click wins"
+    assert_equal "completed", action.reload.status, "the first click wins"
     assert_equal "completed", session.turns.sole.reload.status
     texts = @fake_slack.interaction_responses.map { |r| r["text"] }
     assert_equal 2, texts.size

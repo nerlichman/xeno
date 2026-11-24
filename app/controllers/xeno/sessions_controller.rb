@@ -58,10 +58,16 @@ module Xeno
     end
 
     # POST /v1/sessions/:id/inputs { action_id:, decision: approve|deny, reason: } or { action_id:, answer: }
+    # Besides the owner, a principal the action's approvers policy allows may answer it; anyone
+    # else gets the ownership 404.
     def input
-      session = find_owned_session!
-      action = Action.joins(:turn).where(xeno_turns: { session_id: session.id })
-                     .find(params.require(:action_id))
+      session = Session.find(params[:id])
+      actions = Action.joins(:turn).where(xeno_turns: { session_id: session.id })
+      unless owns?(session)
+        action = actions.find_by(id: params[:action_id])
+        raise ActiveRecord::RecordNotFound unless action && Inputs.approver?(action, current_principal)
+      end
+      action ||= actions.find(params.require(:action_id))
 
       if action.kind == "question"
         Inputs.answer!(action, params.require(:answer), principal: current_principal)

@@ -268,6 +268,12 @@ Authentication (the configured lambda) answers "who is this"; **ownership** answ
 - A lambda that returns bare `true` yields nil principals everywhere: **single-tenant
   mode**, every authenticated caller matches every session. Return a real identity to
   get per-principal isolation.
+- **Approvals** answer to the requester: `Xeno::Inputs` refuses an approval or denial
+  from anyone but the session's principal (`Xeno::ResponderRefused`; HTTP 403), whatever
+  the door. Slack compares the user and workspace ids; everything else compares the whole
+  principal, as ownership does. A tool's or connection's `approvers` lambda widens it, and a
+  principal it allows may use `inputs` on a session it does not own. A session with no
+  principal skips the check. Questions take any answer.
 - Development with no lambda configured uses a fallback dev principal that matches
   everything — development only, and only via the fallback (a configured lambda is
   always enforced).
