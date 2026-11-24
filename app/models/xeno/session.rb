@@ -136,6 +136,7 @@ module Xeno
         nil
       else # pending or waiting — no process owns it; replace it now
         transaction do
+          reload(lock: true) # the session row first, as parking and resolving take it
           settle_unanswered_tool_calls!(turn, reason: "steered by user")
           turn.update!(status: "cancelled")
           emit("turn.cancelled", { turn_id: turn.id, steer: true })

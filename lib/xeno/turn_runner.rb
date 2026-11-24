@@ -566,22 +566,23 @@ module Xeno
 
     # Parking: the pending actions are recorded, the turn waits, and the job ends — no process
     # waits. Input resolution enqueues the resume; queued messages become a staged (deferred) next
-    # turn immediately. The waits, session.waiting, the staged turn and the debt for the channel's
-    # input request commit together; the request is delivered after the commit. A session closed
-    # while this turn ran does not wait again: the turn cancels instead.
+    # turn immediately. The waits, session.waiting and the debt for the channel's input request
+    # commit together, under the session row lock that resolving and reset take first; the
+    # request is delivered after the commit. A session closed while this turn ran does not wait
+    # again: the turn cancels instead.
     def park_turn(actions = [])
       parked = ActiveRecord::Base.transaction do
-        turn.fenced_update!(token, status: "waiting", heartbeat_at: Time.current)
         raise ActiveRecord::Rollback unless session.reload(lock: true).active?
 
+        turn.fenced_update!(token, status: "waiting", heartbeat_at: Time.current)
         session.update!(status: "waiting")
         session.emit("session.waiting", { turn_id: turn.id })
-        session.drain_pending_messages!(definition: definition)
         Channels.owe_input_request!(turn) if actions.any?
         true
       end
       return cancel_turn(reason: "session closed") unless parked
 
+      session.drain_pending_messages!(definition: definition)
       Channels.deliver_owed_input_request(turn, actions) if actions.any?
       :parked
     end

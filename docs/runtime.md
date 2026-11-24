@@ -97,12 +97,14 @@ Rules inherited from the RubyLLM v2 investigation (each empirically verified):
 
 A blocking action (unapproved gated tool, unanswered `ask_question`) flips the action
 to `pending_approval`, emits `input.requested`, sets turn + session to `waiting`, and
-the job returns. Nothing waits. The two waits, `session.waiting`, the staged turn for
-any queued messages, and a debt for the channel's input request commit in ONE
-transaction; the card is posted after the commit and the debt marked paid. A crash
-before the commit leaves the turn `running` for the stale-claim takeover, which replays
-and parks again; a crash after it leaves the debt, which the reaper pays. A session
-reset while the turn ran is not reopened: the turn settles and cancels instead.
+the job returns. Nothing waits. The two waits, `session.waiting`, and a debt for the
+channel's input request commit in ONE transaction, under the session row lock (taken
+first, as resolving an input and reset take it); queued messages drain and the card is
+posted after the commit, and the debt is marked paid. A crash before the commit leaves
+the turn `running` for the stale-claim takeover, which replays and parks again; a crash
+after it leaves the debt, which the reaper pays. A session reset while the turn ran is
+not reopened: the turn settles and cancels instead.
+
 `Xeno::Inputs.approve!/deny!/answer!` stamp
 `resolved_at/resolved_by` and enqueue the resume — only once no blocker remains
 (resuming with partial tool results is an invalid provider state). Resolution, the
@@ -111,13 +113,13 @@ status flip, and the resume enqueue commit in ONE transaction — on a DB-backed
 backends the reaper's sweeps recover the orphan.
 
 Ungated calls in a mixed batch execute (and are recorded) before the park; the resume
-replays them for free.
+replays them for free. Schedule sessions never park — a blocker deterministically
+fails the turn (`schedule runs cannot wait for human input`).
 
 `approval :once` reads the action rows: the latest human answer to that tool's prompts in
 the session decides, whatever the arguments. An approval lets later calls run without asking;
 a denial makes the next call ask again. The answers to one park count as one answer, and a
-denial among them wins. A remembered approval never answers a prompt that is already waiting. Schedule sessions never park — a blocker deterministically
-fails the turn (`schedule runs cannot wait for human input`).
+denial among them wins. A remembered approval never answers a prompt that is already waiting.
 
 Cancellation is cooperative: the persisted `cancelled` flag is polled by RubyLLM's
 checker at loop boundaries — and since the runner does NOT stream, a cancel
