@@ -1,7 +1,7 @@
 # The runtime, precisely
 
-This document is shipped inside the gem so coding agents (and curious humans) can read
-how the durability machinery actually works. The README sells it; this explains it.
+This document ships inside the gem, so coding agents and people can read how the
+durability machinery works. The README gives the overview; this page gives the rules.
 
 ## Objects
 
@@ -42,7 +42,7 @@ claim! (CAS) → clean crash artifacts → loop:
   otherwise               → generate (one model call, step budget, heartbeat)
 ```
 
-Rules inherited from the RubyLLM v2 investigation (each empirically verified):
+Rules the runner keeps when it drives RubyLLM:
 
 1. Never `complete` (a turn must bound its model calls) or `run_tools` (no approval
    gate, no per-call action checkpoint). The runner IS the loop.
@@ -83,8 +83,9 @@ Rules inherited from the RubyLLM v2 investigation (each empirically verified):
   `attempts` counts failures only (transient errors, crash reclaims); approval
   resumes are counted apart (`resumes`) and are unbounded.
 - **Reaper** — `Xeno::Reaper.sweep!` (ReaperJob, every minute via Solid Queue
-  recurring; `bin/rails xeno:reap` on other backends) re-enqueues turns with no live
-  owner: stale `running` (dead worker, exhausted queue retries), stale `pending`
+  recurring, whose entry a standalone app writes at boot and a mounted app writes with
+  `bin/rails xeno:schedules:sync`; `bin/rails xeno:reap` on other backends) re-enqueues
+  turns with no live owner: stale `running` (dead worker, exhausted queue retries), stale `pending`
   (lost job), and `waiting` turns whose every action is resolved (a crash between
   resolve and resume-enqueue). Genuinely parked turns are never re-enqueued; duplicates
   are harmless because the claim CAS decides ownership. A turn parked longer than
@@ -385,7 +386,8 @@ Authentication (the configured lambda) answers "who is this"; **ownership** answ
 
 - A session belongs to the **principal stamped at create** (the lambda's return value
   for HTTP, the Slack sender for Slack, the app principal for schedules).
-- Every session-scoped endpoint (`messages`, `inputs`, `cancel`, `reset`, `stream`)
+- Every session-scoped endpoint (`messages`, `inputs`, `cancel`, `compact`, `reset`,
+  `stream`, `usage`)
   compares the caller's principal to the stored one; a mismatch is the same **404** as
   a nonexistent id — existence is not leaked.
 - A lambda that returns bare `true` yields nil principals everywhere: **single-tenant
@@ -419,7 +421,8 @@ thread.
 ## Channels
 
 `Xeno::Channels` maps `session.channel` to a registered channel object with two
-delivery hooks — `deliver_completion(session, content)` at turn completion and
+delivery hooks — `deliver_completion(session, content)` for each final answer (a turn
+that a message joins after it answered delivers that answer first) and
 `deliver_input_request(session, actions)` once a park commits. Delivery failures log and
 move on: the durable truth is rows, and the event stream replays everything. A process that
 dies before delivering an input request leaves a debt the reaper pays (see Parking).

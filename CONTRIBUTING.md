@@ -18,9 +18,19 @@ If your shell lacks a UTF-8 locale (some CI images), export
 - Every behavioral change lands with a test; bug fixes include a regression test that
   fails before the fix.
 - Run the narrowest relevant tests while iterating; run `bin/rails test` before opening
-  a PR. Postgres portability: `DATABASE_URL=postgres://... bin/rails test`.
+  a PR. The suite also runs on Postgres. With a local server and a role that needs no
+  password, create the database once and point the suite at it over the socket:
+
+  ```bash
+  createdb xeno_test
+  DATABASE_URL=postgres:///xeno_test bin/rails test
+  ```
+
+  With a password, as CI has it: `DATABASE_URL=postgres://postgres:postgres@localhost:5432/xeno_test`.
+  The suite migrates the database itself.
 - The end-to-end scripts (`script/demo.sh`, `script/verify_standalone.sh`,
   `script/verify_generators.sh`) must keep passing for runtime-touching changes.
+  `script/verify_upgrade.sh` checks the upgrade from 0.0.2 and needs network access.
 - Style is `rubocop-rails-omakase` (`bundle exec rubocop`).
 - Runtime invariants live in `docs/runtime.md` — if your change alters observable
   behavior, update the docs in the same PR. Keep docs honest: never claim more than

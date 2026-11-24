@@ -2,14 +2,15 @@
 
 xeno ships the same test engine its own suite runs on: a scripted fake model
 (`Xeno::FakeLLM`) and assertion helpers for the park/resume arc
-(`Xeno::TestHelper`). Your agent tests run fully offline — zero cost, zero flake,
-and the fake lives in a thread inside the test process, so even kill-and-resume
-scenarios work.
+(`Xeno::TestHelper`). Your agent tests run offline and cost nothing. The fake lives in
+a thread inside the test process, so even kill-and-resume scenarios work.
 
 ## Setup
 
-Add `webrick` to your Gemfile's test group (the fake is a tiny HTTP server), then in
-`test/test_helper.rb`:
+`Xeno::FakeLLM` is a small HTTP server built on `webrick`, which your app's bundle does not
+include. Add it to the Gemfile (in a Rails app, to the test group) and run `bundle install`.
+
+In a Rails app, add this to `test/test_helper.rb`, after the lines it already has:
 
 ```ruby
 require "xeno/test_helper"
@@ -17,6 +18,33 @@ require "xeno/test_helper"
 class ActiveSupport::TestCase
   include Xeno::TestHelper
 end
+```
+
+`bin/rails test` runs the tests.
+
+A standalone app has no test setup of its own. Create `test/test_helper.rb`:
+
+```ruby
+ENV["RAILS_ENV"] = "test"
+ENV["XENO_SKIP_MODEL_REFRESH"] = "1" # tests never fetch the model registry
+require "xeno/standalone"
+Xeno.rails_app
+ActiveJob::Base.queue_adapter = :test
+
+require "rails/test_help"
+require "xeno/test_helper"
+
+class ActiveSupport::TestCase
+  include Xeno::TestHelper
+end
+```
+
+The test database is `storage/xeno_test.sqlite3`, migrated when the helper loads. Run one file,
+or every test under `test/`:
+
+```bash
+bundle exec ruby -Itest test/agent/charge_card_test.rb
+bundle exec ruby -Itest -e 'Dir["./test/**/*_test.rb"].each { |file| require file }'
 ```
 
 Point the agent at the fake model in tests. The fake speaks the Chat Completions
@@ -38,8 +66,8 @@ stops the server after each test and puts the api base back the way it was.
 
 ## A worked example
 
-The scaffold's gated tool, tested end to end — the model decides to charge, the turn
-parks for approval, a human approves, the tool runs exactly once:
+The `charge_card` tool from the [getting-started guide](getting-started.md), tested end to end: the
+model decides to charge, the turn parks for approval, a human approves, the tool runs once.
 
 ```ruby
 # test/agent/charge_card_test.rb
@@ -111,3 +139,41 @@ fresh `perform_enqueued_jobs` (or a new process; the fake survives killed worker
 and assert your tool's side effect happened exactly once. Scripted usage
 (`Xeno::FakeLLM.text("hi", usage: { prompt: 9000, completion: 100 })`) drives budget
 and compaction behavior deterministically.
+
+## Trying the agent without a model key
+
+The fake model also runs outside tests, so you can click through the dev UI before you have a
+provider key. With `webrick` in the Gemfile (in a Rails app, outside the test group), save this as
+`fake_model.rb` in the app root:
+
+```ruby
+require "xeno/test_helper/fake_llm"
+
+fake = Xeno::FakeLLM.new(port: 4000) do |body|
+  said = Xeno::FakeLLM.last_user_content(body).to_s
+  if Xeno::FakeLLM.tool_result_in_current_turn?(body)
+    Xeno::FakeLLM.text("Done: #{body["messages"].last["content"]}")
+  elsif said.match?(/charge/i)
+    Xeno::FakeLLM.tool_call("charge_card", { amount_cents: 4200 })
+  else
+    Xeno::FakeLLM.text("You said: #{said}")
+  end
+end
+
+fake.start
+puts "fake model listening on #{fake.url}"
+sleep
+```
+
+Point `agent/agent.rb` at it:
+
+```ruby
+RubyLLM.configure { |c| c.ollama_api_base = "http://127.0.0.1:4000" }
+
+Xeno.agent do
+  model "fake-model", provider: :ollama, assume_model_exists: true
+end
+```
+
+Run `bundle exec ruby fake_model.rb` in one terminal and the app (`xeno server`, or
+`bin/rails server`) in another. Put the real model back in `agent/agent.rb` when you have a key.

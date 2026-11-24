@@ -33,10 +33,10 @@ end
   token or proxy setting the server needs through `env:`, or set `inherit_env: true` to
   hand it the whole environment, secrets included.
 - Exactly one of `allow`/`block` filters the remote surface by bare tool name. Prefer `allow`:
-  the smallest surface that works is the safest. Omitting both exposes everything and logs a
-  boot warning.
-- A broken declaration (missing description, unknown transport, both lists) is a boot
-  diagnostic on `rake xeno:info`, never a boot failure.
+  the smallest surface that works is the safest. Omitting both exposes everything, and
+  `xeno info` warns about it.
+- A broken declaration (missing description, unknown transport, both lists) is a
+  diagnostic in `xeno info` (`bin/rails xeno:info` in a mounted app), never a boot failure.
 
 ## Discovery, not dumping
 

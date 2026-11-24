@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# The standalone CLI: `xeno new my-agent` scaffolds a four-file app whose
+# The standalone CLI: `xeno new my-agent` scaffolds a standalone app whose
 # Rails lives inside the gem; `xeno server` runs it (web + Solid Queue in
 # one Puma process); `xeno info` prints the resolved agent.
 require "fileutils"
@@ -54,7 +54,7 @@ when "new"
     # RubyLLM.configure { |c| c.anthropic_api_key = ENV["ANTHROPIC_API_KEY"] }
 
     Xeno.agent do
-      # Any RubyLLM model id; provider options pass through.
+      # Any RubyLLM model id. Options: provider:, assume_model_exists:, protocol:.
       # model "claude-sonnet-4-6"
     end
   AGENT

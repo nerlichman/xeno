@@ -41,8 +41,8 @@ module Xeno
             1. bin/rails db:migrate
             2. Edit agent/instructions.md (the agent's always-on system prompt)
             3. bin/rails g xeno:tool GetWeather   # your first tool
-            4. Set the auth check in config/initializers/xeno.rb — the HTTP
-               channel is fail-closed and returns 401 until you do.
+            4. Set the auth check in config/initializers/xeno.rb — outside
+               development the HTTP channel returns 401 until you do.
             5. bin/rails xeno:info                # see the resolved agent
 
           If coding agents work in this repo, add to your AGENTS.md/CLAUDE.md:

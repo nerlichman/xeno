@@ -7,7 +7,7 @@ module Xeno
   #     model "anthropic/claude-sonnet-5"
   #   end
   #
-  # Any RubyLLM chat options ride along:
+  # The model takes three options: +provider:+, +assume_model_exists:+ and +protocol:+.
   #
   #   Xeno.agent do
   #     model "my-model", provider: :ollama, assume_model_exists: true

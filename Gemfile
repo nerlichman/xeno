@@ -9,8 +9,8 @@ gem "puma"
 
 gem "sqlite3"
 
-# Postgres portability run: DATABASE_URL=postgres://... bin/rails test
-# (the H3 savepoint semantics only bite on PG; see test/append_savepoint_test.rb).
+# The suite on Postgres: DATABASE_URL=postgres:///xeno_test bin/rails test (see CONTRIBUTING.md).
+# Some behaviour, such as savepoints and row locks, only shows there.
 gem "pg"
 
 gem "propshaft"

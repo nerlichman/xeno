@@ -17,6 +17,10 @@ agent/
 ├── instructions.rb     # optional: dynamic instructions, resolved per turn
 ├── tools/
 │   └── get_weather.rb  # tool "get_weather" (class Xeno::Tools::GetWeather)
+├── connections/
+│   └── linear.rb       # a remote MCP server the agent can search and call
+├── channels/
+│   └── slack.rb        # Slack; HTTP is built in
 ├── hooks/
 │   └── metrics.rb      # observe-only event handlers
 └── schedules/
@@ -30,6 +34,7 @@ The path supplies the name; there are no `name:` fields. `xeno info` prints the 
 Standalone, from nothing:
 
 ```bash
+gem install xeno
 xeno new my-agent && cd my-agent
 bundle install
 echo 'ANTHROPIC_API_KEY=your-key' >> .env   # your model provider's key
@@ -87,7 +92,7 @@ Send "charge $42 to my card" and the agent decides to call the tool. `approval :
 
 Approval cards show the tool name and raw arguments by default. A tool can say what a call means instead by defining `self.label(arguments)` (one line) and `self.preview(arguments)` (a short block of text shown under the label, as written). Both are advisory: the arguments stay the record of what was approved.
 
-That arc is the flagship integration test (`test/demo_acceptance_test.rb`, three real processes) and a watchable script (`script/demo.sh`).
+That arc is an end-to-end test (`test/demo_acceptance_test.rb`, three real processes) and a watchable script (`script/demo.sh`).
 
 ## How durability works
 
@@ -112,6 +117,7 @@ POST /agent/v1/sessions/:id/cancel         stop the active turn
 POST /agent/v1/sessions/:id/compact        summarize old history
 POST /agent/v1/sessions/:id/reset          retire the session
 GET  /agent/v1/sessions/:id/stream         event stream
+GET  /agent/v1/sessions/:id/usage          tokens and cost
 GET  /agent/v1/health
 ```
 
@@ -119,7 +125,7 @@ A message to a parked session can answer it in words, on every channel. An appro
 
 Events are append-only rows with a per-session index. Each turn, model call, tool call, approval or question, and compaction ends with one `*.settled` event carrying its `outcome` (`turn.settled`, `call.settled`, …); [docs/runtime.md](docs/runtime.md#events) lists them all. The stream endpoint serves Server-Sent Events (SSE) or NDJSON (`?format=ndjson`) and replays from any cursor (`?start_index=N`); the same table is your audit log.
 
-`GET /v1/sessions/:id/usage` reports the session's tokens and cost, summed from the per-attempt usage ledger — the same numbers the budgets enforce (retries count; compaction never shrinks them). The dev UI shows the same panel.
+`GET /agent/v1/sessions/:id/usage` reports the session's tokens and cost, summed from the per-attempt usage ledger — the same numbers the budgets enforce (retries count; compaction never shrinks them). The dev UI shows the same panel.
 
 ## Connections
 
@@ -152,7 +158,7 @@ end
 
 Standalone apps load these from `.env`; in a Rails app, `Rails.application.credentials` works here too.
 
-Point your Slack app's Events API **and** Interactivity Request URL at `POST /agent/v1/channels/slack/events` — one URL serves both. xeno verifies signatures in constant time, answers the URL handshake, dedupes retries, and acks inside Slack's 3-second window. Mentions and direct messages start sessions; each thread is one session; replies continue it.
+Point your Slack app's Events API **and** Interactivity Request URL at `POST /agent/v1/channels/slack/events` — one URL serves both. xeno verifies signatures in constant time, answers the URL handshake, dedupes retries, and acks inside Slack's 3-second window. Mentions and direct messages start sessions, and each thread is one session. A later mention in the thread continues it; with `thread_replies true` (below), any reply does.
 
 When the agent parks on an approval, a Block Kit card lands in the thread — the tool's label and preview with **Approve**/**Deny** buttons. Questions with choices get option buttons the same way. A click resolves the request as the clicking user and replaces the card with the outcome; buttons, thread replies, and the dev UI can never double-resolve the same request. Thread replies follow the plain-text protocol every channel shares:
 
@@ -169,7 +175,7 @@ Files shared in the thread become attachments the model can read — add the `fi
 
 `thread_replies true` in the channel block opts into thread continuity: once the agent owns a thread, bare replies continue the session without mentioning the bot again. Your Slack app then also needs the `message.channels` event subscription and `channels:history` scope (`message.groups`/`groups:history` for private channels). Replies that mention anyone are left to the mention flow, and a thread the agent doesn't own is never picked up.
 
-Scopes at a glance: `app_mentions:read` + `chat:write` (base), `im:history` (DMs), `files:read` (inbound attachments), `channels:history`+`message.channels` (thread continuity).
+Scopes and event subscriptions at a glance: `app_mentions:read` + `chat:write` and the `app_mention` event (base), `im:history` and the `message.im` event (DMs), `files:read` (inbound attachments), `channels:history` and the `message.channels` event (thread continuity).
 
 ## Attachments
 
@@ -200,7 +206,7 @@ cron: "0 9 * * 1"
 Summarize the week's activity and post highlights to the team.
 ```
 
-`bin/rails xeno:schedules:sync` compiles `agent/schedules/*.md` into Solid Queue recurring entries; standalone apps sync at boot. Development never fires on cadence: trigger by name via the dev endpoint. Schedule runs execute under the app principal and cannot wait on a human, so a gated tool deterministically fails the run.
+`bin/rails xeno:schedules:sync` compiles `agent/schedules/*.md` into Solid Queue recurring entries in `config/recurring.yml`, together with the entry that runs the reaper every minute; standalone apps sync at boot. A mounted app on Solid Queue runs it once after install and after each schedule change; on another queue backend, run `bin/rails xeno:reap` every minute instead. Development never fires on cadence: trigger by name via the dev endpoint. Schedule runs execute under the app principal and cannot wait on a human, so a gated tool deterministically fails the run.
 
 ## Configuration
 
@@ -208,7 +214,8 @@ Standalone apps configure in `agent/agent.rb`; mounted apps use `config/initiali
 
 ```ruby
 Xeno.configure do |config|
-  # Fail closed: every endpoint except health returns 401 until you set this.
+  # Fail closed: outside development, every endpoint except health and the Slack
+  # webhook returns 401 until you set this.
   # The truthy return value becomes the principal: the owner of the sessions
   # it creates, and who the turns its messages start run as.
   config.authenticate = ->(request) do
@@ -225,13 +232,13 @@ end
 
 Every knob is listed in [docs/configuration.md](docs/configuration.md).
 
-Development with no lambda configured stays usable on localhost; everywhere else the absence of a checker is a 401.
+In development, with no lambda configured, the endpoints stay open so the dev UI and local `curl` work. In every other environment the absence of a checker is a 401.
 
 The principal is also the ownership boundary: a session belongs to the principal stamped at creation, and every session-scoped endpoint returns 404 for any other principal. A turn runs as the principal whose message started it: its tools and dynamic instructions see that principal (`principal` in a tool body, `context.principal` in `instructions.rb`), and on every channel only that principal answers the turn's approvals, unless an `approvers` policy lets someone else. Over HTTP that is always the session's owner; in a shared Slack thread it is whoever posted. See `docs/runtime.md` for the authorization rules.
 
 ### Model registry
 
-Model ids resolve against RubyLLM's registry, and models released after the gem's catalog snapshot need a registry refresh before they resolve. Standalone apps refresh automatically on first boot, right after the boot-time migrations (skip with `XENO_SKIP_MODEL_REFRESH=1`). To refresh later, run it manually for now (a friendlier command is planned):
+Model ids resolve against RubyLLM's registry, and models released after the gem's catalog snapshot need a registry refresh before they resolve. Standalone apps refresh automatically on first boot, right after the boot-time migrations (skip with `XENO_SKIP_MODEL_REFRESH=1`). To refresh later, run it manually:
 
 ```bash
 # mounted
@@ -252,14 +259,14 @@ xeno runs tools inside your app on purpose:
 - There is no sandbox and no `bash` tool. The model's only execution surface is the tools you write.
 - That power cuts both ways: prompt injection reaches whatever your tools expose. Keep parameters narrow and typed, scope queries to the principal the call runs as (`principal` in a tool), authorize inside tools with your existing layer, and treat tool output fed back to the model as untrusted.
 - Approvals are the guardrail. Gate anything irreversible or externally visible with `:always`. `:once` asks until someone approves, then lets later calls to the same tool run for the rest of the session, whatever their arguments; the approval card says so.
-- Webhooks verify signatures in constant time, HTTP auth fails closed, and dev routes never mount outside development.
+- Webhooks verify signatures in constant time, HTTP auth fails closed, and the dev UI and dev endpoints answer 404 outside development (unless `XENO_DEV_ROUTES=1` is set).
 
 ## Known limitations
 
 - SSE holds a thread per client, which is fine for dev UIs and small deployments. Catch-up reads are batched so reconnects on long sessions stay bounded.
 - SQLite and PostgreSQL are the tested databases; the suite runs on both. MySQL is untested and has known caveats.
 - Model calls are at-least-once: a step interrupted mid-flight repeats its model call. Tool calls are at-most-once: a call that had started when its process died does not run again, approved or not, so it may have run fully, partly or not at all. Give irreversible tools a stable operation id, or have them check whether the work already happened. Consumers dedupe events by `(session, index)`.
-- Cancellation is cooperative and lands at the next step boundary; an in-flight model call finishes first. A parked turn cancels instantly.
+- Cancellation is cooperative and lands at the next step boundary. A tool call already running finishes first. A model call in flight also finishes, unless RubyLLM's own check, made at most once a second, cuts it short. A parked turn cancels at once.
 - Sessions retire explicitly: `reset` is the only terminal transition. It denies any approval still waiting, so a late click runs nothing.
 - One agent per app.
 
@@ -277,7 +284,7 @@ script/verify_standalone.sh        # the standalone one-process arc
 script/verify_upgrade.sh           # 0.0.2 apps upgraded to this checkout (needs network)
 ```
 
-Tests run against a scripted fake server: no network, no keys, no flake. The kill-and-resume arcs use real processes and real signals.
+Tests run against a scripted fake model server, with no network and no keys. The kill-and-resume arcs use real processes and real signals.
 
 ## Status: preview (0.0.x)
 
