@@ -124,8 +124,10 @@ process re-discovers and reconnects on its own. `:stdio` children die with the p
 parking or killing a worker orphans nothing.
 
 The park → crash → resume arc holds for connection calls exactly as for authored tools: the
-approval is a database row, and `tools/call` runs exactly once, in whichever process resumes
-the turn.
+approval is a database row, and `tools/call` runs in whichever process resumes the turn. A
+call that had started when its process died is not sent again, even an approved one; the
+model reads that its outcome is unknown (see "Crashes during a tool call" in
+[runtime.md](runtime.md)).
 
 ## Errors
 

@@ -8,9 +8,9 @@ class Xeno::Tools::<%= class_name %> < Xeno::Tool
   # approval ->(ctx) { ctx.principal&.dig("role") != "admin" }
 
   def execute(input:)
-    # Full Rails access: models, jobs, credentials. Completed calls are
-    # recorded and never re-run, but a call interrupted mid-execution may
-    # retry — keep side effects idempotent or gate them with approval.
+    # Full Rails access: models, jobs, credentials. A call never runs
+    # twice: one interrupted by a crash is reported to the model as
+    # unknown, so make irreversible work easy to check for.
     { result: input }
   end
 end

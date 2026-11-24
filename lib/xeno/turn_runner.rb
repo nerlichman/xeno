@@ -7,8 +7,9 @@ module Xeno
   # model calls).
   #
   # Invariants:
-  # - A tool execution and its transcript injection commit in one
-  #   transaction; recorded calls are never re-run.
+  # - A tool call is marked started, fenced on the claim token, before its body runs, and its
+  #   result commits with the transcript injection in one transaction. A started call never runs
+  #   again: on replay it reads as interrupted, outcome unknown.
   # - Every write is fenced on the claim token; a zombie affects zero rows.
   # - Trailing blank assistant rows (mid-generate crash artifacts) are
   #   removed before anything else.
@@ -192,6 +193,7 @@ module Xeno
         next if replay_completed_action(action, call)
         next if replay_denied_action(action, call)
         next if replay_failed_action(action, call)
+        next if replay_started_action(action, call)
 
         case action.status
         when "pending_approval"
@@ -287,7 +289,7 @@ module Xeno
     def remembered_approval?(tool_name)
       answers = Action.joins(:turn)
                       .where(xeno_turns: { session_id: session.id }, tool_name: tool_name, kind: "tool")
-                      .where(status: %w[approved completed failed denied])
+                      .where(status: %w[approved running completed failed interrupted denied])
                       .where.not(resolved_at: nil)
                       .reject { |answer| answer.resolved_by == { "policy" => "auto" } }
       latest = answers.max_by { |answer| [ answer.resolved_at, answer.id ] }
@@ -386,6 +388,7 @@ module Xeno
             failure = Xeno::Error.new("invalid arguments: #{argument_errors.join('; ')}")
             JSON.generate({ error: "invalid arguments for #{call.name}", details: argument_errors })
           else
+            mark_started(action)
             begin
               result = ActiveSupport::Notifications.instrument("xeno.action", turn_id: turn.id, tool: action.tool_name) do
                 tool = tool_class.new
@@ -429,6 +432,33 @@ module Xeno
         inject_result(call, action.output&.fetch("content", nil).to_s)
         session.emit("action.result", {
           turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "failed"
+        })
+      end
+      true
+    end
+
+    # The start mark commits before the body runs and only while this runner holds the claim, so a
+    # zombie never starts a call and a crash never runs one twice.
+    def mark_started(action)
+      ActiveRecord::Base.transaction do
+        turn.heartbeat!(token)
+        action.update!(status: "running")
+      end
+    end
+
+    # A call that started and recorded no result may have run, fully or in part: it never runs
+    # again. The model reads that its outcome is unknown.
+    def replay_started_action(action, call)
+      return false unless action.running? || action.interrupted?
+
+      unless answered?(call)
+        turn.heartbeat!(token)
+        ActiveRecord::Base.transaction do
+          action.update!(status: "interrupted", output: { "content" => Action::INTERRUPTED_RESULT }) if action.running?
+          inject_result(call, action.output&.fetch("content", nil).to_s)
+        end
+        session.emit("action.result", {
+          turn_id: turn.id, call_id: call.id, tool: action.tool_name, status: "interrupted"
         })
       end
       true

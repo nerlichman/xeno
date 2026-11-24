@@ -199,8 +199,9 @@ module Xeno
 
     # Called before a turn dies with tool calls still unanswered: every dangling call gets a tool
     # result in the transcript. Without this the unanswered rows make every later generate a
-    # provider 400 and the session is bricked. A completed action injects its recorded output;
-    # everything else gets a denial, recorded on the action row.
+    # provider 400 and the session is bricked. A completed action injects its recorded output, a
+    # call that started without recording one settles as interrupted, and everything else gets a
+    # denial, recorded on the action row.
     def settle_unanswered_tool_calls!(turn, reason:)
       chat_record = Chat.find(chat_id)
       llm = chat_record.to_llm
@@ -213,13 +214,16 @@ module Xeno
         if action&.completed?
           content = action.output&.fetch("content", nil).to_s
           status = "completed"
+        elsif action&.running? || action&.interrupted?
+          content = Action::INTERRUPTED_RESULT
+          status = "interrupted"
         else
           content = JSON.generate({ denied: true, reason: reason })
           status = "denied"
         end
 
         transaction do
-          action.update!(status: "denied", output: { "content" => content }) if action && status == "denied"
+          action.update!(status: status, output: { "content" => content }) if action && status != "completed"
           chat_record.add_message(role: :tool, content: content, tool_call_id: call.id)
         end
         emit("action.result", { turn_id: turn.id, call_id: call.id, tool: action&.tool_name || call.name, status: status })

@@ -80,6 +80,14 @@ after the API has held still through early-adopter feedback.
 
 ### Changed
 
+- Tool calls are at-most-once. The runner marks an action `running`, fenced on
+  the turn's claim, just before the tool body runs, so a call that had started
+  when its process died never runs again on resume, approved or not. Its action
+  ends `interrupted` (a new status, also on `action.result`) and the model reads
+  that the call did not finish and its outcome is unknown. Cancel, reset and
+  the poison guard settle such a call the same way instead of as denied. Calls
+  that never started still run on recovery, and model calls stay at-least-once.
+  Before, a call interrupted mid-body ran again.
 - xeno runs on the released RubyLLM 2.2 (`ruby_llm ~> 2.2`) instead of a pinned
   git commit, and requires Rails 8.1.4.1 or newer: 8.1.4 is the first release
   whose JSON decoding works with json 3, and 8.1.4.1 keeps an

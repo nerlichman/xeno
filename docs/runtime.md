@@ -19,8 +19,10 @@ how the durability machinery actually works. The README sells it; this explains 
   and all work until the agent responds. One ActiveJob. Statuses:
   `pending | running | waiting | completed | failed | cancelled`.
 - **Action** (`xeno_actions`) — one requested tool call: the durability checkpoint and
-  the approval state. `completed` means "executed AND its result row is in the
-  transcript" — both commit in one transaction.
+  the approval state. Statuses: `pending | pending_approval | approved | running |
+  completed | failed | denied | interrupted`. `running` means its tool body started;
+  `completed` means "executed AND its result row is in the transcript" — both commit
+  in one transaction.
 - **Event** (`xeno_events`) — append-only, per-session dense `index` starting at 0.
   The SSE cursor and the audit log are the same rows.
 - **Transcript** — RubyLLM's acts_as integration: xeno owns the chat and message
@@ -33,7 +35,7 @@ how the durability machinery actually works. The README sells it; this explains 
 
 ```
 claim! (CAS) → clean crash artifacts → loop:
-  unanswered tool calls?  → replay recorded / inject denials / gate / execute
+  unanswered tool calls?  → replay recorded / settle started as interrupted / inject denials / gate / execute
   complete?               → finish
   otherwise               → generate (one model call, step budget, heartbeat)
 ```
@@ -70,10 +72,11 @@ Rules inherited from the RubyLLM v2 investigation (each empirically verified):
   staleness window.
 - **Fencing** — **turn-row writes** (status transitions, heartbeats, the step budget)
   are `WHERE claim_token = mine`; a reaped zombie fails there and aborts via
-  `Xeno::Fenced`. Event/action/transcript writes are NOT individually fenced — a
-  zombie that dies mid-step can leave a duplicate event or an extra tool-result row,
-  which replay and `(session, index)` dedupe absorb. No fencing probe runs inside a
-  model call; a fenced-out runner notices at the next turn-row write.
+  `Xeno::Fenced`. An action's start mark commits with a fenced heartbeat, so a zombie
+  never starts a tool body. Other event/action/transcript writes are NOT individually
+  fenced — a zombie that dies mid-step can leave a duplicate event or an extra
+  tool-result row, which replay and `(session, index)` dedupe absorb. No fencing probe
+  runs inside a model call; a fenced-out runner notices at the next turn-row write.
 - **Poison guard** — `attempts >= max_turn_attempts` fails the turn at claim time.
   `attempts` counts failures only (transient errors, crash reclaims); approval
   resumes are counted apart (`resumes`) and are unbounded.
@@ -92,6 +95,26 @@ Rules inherited from the RubyLLM v2 investigation (each empirically verified):
   transaction — exactly-once), so a parked turn's unanswered tool calls are never
   separated from their results. A terminal turn enqueues the next pending turn
   (later turns can't claim past an active earlier one).
+
+## Crashes during a tool call
+
+Tool calls are at-most-once. Just before a tool body runs (an authored tool,
+`connection_search` or `connection_call`, approved or not), the runner commits the
+action as `running` together with a fenced heartbeat. The result and its transcript
+row then commit together as `completed` (or `failed`, when the body raised). A replay
+that finds a `running` action never runs the call again: the action becomes
+`interrupted`, `action.result` reports that status, and the model reads
+
+```json
+{"interrupted":true,"error":"The call did not finish, so its outcome is unknown. Check before repeating any side effect."}
+```
+
+Settling a turn (cancel, reset, the poison guard, a schedule park) records a started
+call the same way, never as denied. Calls that never started still run on recovery;
+calls with invalid arguments or an unknown name never start. What this does not
+promise: a call reported as interrupted may have taken effect, and a result lost
+between the body returning and its commit is gone. Model calls stay at-least-once: an
+interrupted step repeats its model call.
 
 ## Parking
 
@@ -158,6 +181,8 @@ Notes: `connection.searched` fires on every `connection_search` call (query + hi
 remote tools are ordinary tool calls — the action rows and events carry the qualified
 `<connection>__<tool>` name (see [connections.md](connections.md)).
 `step.failed` fires when a tool raises (the error becomes the action result);
+`action.result` carries the call's `status`: `completed`, `failed`, `denied` or
+`interrupted`;
 `session.completed` fires on `reset` (the only session-terminal transition);
 `session.failed` is reserved — nothing emits it yet. Live streaming deltas are not
 part of this release — `message.completed` is the durable completion signal.

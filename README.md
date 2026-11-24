@@ -74,7 +74,7 @@ That arc is the flagship integration test (`test/demo_acceptance_test.rb`, three
 
 Work nests session → turn → step. A turn is one ActiveJob; a step is one model call plus its tool calls, checkpointed in your database:
 
-- A tool execution and its transcript write commit in one transaction, so recorded calls never re-execute. A killed process resumes from the last checkpoint.
+- A tool call is marked as started just before its body runs, and its result commits together with the transcript write. A killed process resumes from the last checkpoint: recorded calls replay without running, and a call that had started never runs again. The model reads that its outcome is unknown and checks before repeating it.
 - Turn claims use an atomic compare-and-swap with heartbeats, stale-claim takeover, fencing tokens, and a reaper for orphaned turns. Any ActiveJob backend works; with Solid Queue the whole story is database rows.
 - Parking ends the job. A parked session costs nothing for days; resolving its pending input enqueues the resume.
 - Messages that arrive mid-turn queue up and fold into the next turn.
@@ -236,7 +236,7 @@ xeno runs tools inside your app on purpose:
 
 - SSE holds a thread per client, which is fine for dev UIs and small deployments. Catch-up reads are batched so reconnects on long sessions stay bounded.
 - SQLite and PostgreSQL are the tested databases; the suite runs on both. MySQL is untested and has known caveats.
-- Execution is at-least-once: a step interrupted mid-flight re-runs on retry, so tool side effects need idempotency or approval gates. Consumers dedupe events by `(session, index)`.
+- Model calls are at-least-once: a step interrupted mid-flight repeats its model call. Tool calls are at-most-once: a call that had started when its process died does not run again, approved or not, so it may have run fully, partly or not at all. Give irreversible tools a stable operation id, or have them check whether the work already happened. Consumers dedupe events by `(session, index)`.
 - Cancellation is cooperative and lands at the next step boundary; an in-flight model call finishes first. A parked turn cancels instantly.
 - Sessions retire explicitly: `reset` is the only terminal transition. It denies any approval still waiting, so a late click runs nothing.
 - One agent per app.

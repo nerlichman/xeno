@@ -1,12 +1,20 @@
 # frozen_string_literal: true
 
 module Xeno
-  # One requested tool call: the durability checkpoint and the approval state. A completed action
-  # means executed and its result is in the transcript — committed in one transaction, so replay can
-  # trust either signal.
+  # One requested tool call: the durability checkpoint and the approval state. A running action has
+  # started its tool body; a completed one ran and its result is in the transcript, committed in
+  # one transaction, so replay can trust either signal. A running action found on replay never
+  # runs again: it settles as interrupted, with INTERRUPTED_RESULT as its result.
   class Action < ApplicationRecord
-    enum :status, %w[pending pending_approval approved denied completed failed].index_with(&:itself), validate: true
+    enum :status, %w[pending pending_approval approved running denied completed failed interrupted].index_with(&:itself),
+         validate: true
     enum :kind, %w[tool question].index_with(&:itself), prefix: true, validate: true
+
+    # What the model reads for a call that started and never recorded a result.
+    INTERRUPTED_RESULT = JSON.generate({
+      interrupted: true,
+      error: "The call did not finish, so its outcome is unknown. Check before repeating any side effect."
+    })
 
     belongs_to :turn, class_name: "Xeno::Turn"
 
