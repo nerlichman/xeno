@@ -159,6 +159,13 @@ class ConnectionPoolTest < ActiveSupport::TestCase
     assert_equal [ "crash" ], calls, "HTTP: the broken call was not retried"
   end
 
+  test "an HTTP 5xx ends with the call's outcome unknown: it is not sent again" do
+    error = assert_raises(Xeno::OutcomeUnknown) { http_server.call_tool("gateway_error", {}) }
+
+    assert_instance_of Faraday::ServerError, error.cause.original_error
+    assert_equal [ "gateway_error" ], calls, "the call may have run behind the proxy"
+  end
+
   test "a stdio call that never reached its server, whose child had died, is sent once to a fresh one" do
     connection = slow
     first = connection.call_tool("slow", { "seconds" => 0 })

@@ -2,7 +2,8 @@
 
 # A Streamable HTTP MCP server for connection tests, authored with the SDK the client wraps and
 # served by Puma on PORT. slow sleeps the seconds it is given; crash exits the server mid-call,
-# without answering. Each call appends a line to SLOW_LOG.
+# without answering; a call to gateway_error is answered 502 before the server sees it, as by a
+# proxy whose upstream broke. Each call appends a line to SLOW_LOG.
 require "mcp"
 require "puma"
 require "puma/configuration"
@@ -36,7 +37,14 @@ server.transport = transport
 
 config = Puma::Configuration.new do |c|
   c.bind "tcp://127.0.0.1:#{Integer(ENV.fetch('PORT'))}"
-  c.app ->(env) { transport.call(env) }
+  c.app(lambda do |env|
+    body = env["rack.input"].read
+    env["rack.input"].rewind
+    next transport.call(env) unless body.include?('"name":"gateway_error"')
+
+    File.open(ENV.fetch("SLOW_LOG"), "a") { |f| f.puts("gateway_error") } if ENV["SLOW_LOG"]
+    [ 502, { "content-type" => "text/plain" }, [ "bad gateway" ] ]
+  end)
   c.workers 0
   c.threads 1, 4
   c.log_requests false
