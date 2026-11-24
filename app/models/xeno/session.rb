@@ -69,7 +69,7 @@ module Xeno
           # runtime options back first. nil clears: an agent whose instructions were removed sheds
           # the stale system row.
           chat.apply_runtime_options!(definition.config.model_options)
-          chat.with_instructions(definition.instructions_for(session: self))
+          chat.with_instructions(definition.instructions_for(session: self, principal: principal))
           contents.each { |content| Attachments.append_user_message!(chat, content) }
         end
         turn = Turn.append!(self, user_message: { contents: contents }, principal: principal,

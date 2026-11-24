@@ -208,7 +208,7 @@ Every knob is listed in [docs/configuration.md](docs/configuration.md).
 
 Development with no lambda configured stays usable on localhost; everywhere else the absence of a checker is a 401.
 
-The principal is also the ownership boundary: a session belongs to the principal stamped at creation, and every session-scoped endpoint returns 404 for any other principal. A turn runs as the principal whose message started it: its tools see that principal (`principal` in a tool body), and on every channel only that principal answers the turn's approvals, unless an `approvers` policy lets someone else. Over HTTP that is always the session's owner; in a shared Slack thread it is whoever posted. See `docs/runtime.md` for the authorization rules.
+The principal is also the ownership boundary: a session belongs to the principal stamped at creation, and every session-scoped endpoint returns 404 for any other principal. A turn runs as the principal whose message started it: its tools and dynamic instructions see that principal (`principal` in a tool body, `context.principal` in `instructions.rb`), and on every channel only that principal answers the turn's approvals, unless an `approvers` policy lets someone else. Over HTTP that is always the session's owner; in a shared Slack thread it is whoever posted. See `docs/runtime.md` for the authorization rules.
 
 ### Model registry
 

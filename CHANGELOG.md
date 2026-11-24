@@ -31,8 +31,9 @@ after the API has held still through early-adopter feedback.
   authenticated principal over HTTP, the user and workspace on Slack, the dev
   UI's principal, the app principal for schedules), and a turn runs as the
   principal of the message that started it. Tools read it as `principal`,
-  approval lambdas as `ctx.principal`; `session.principal` stays the owner
-  that HTTP routes authorize against. In a shared Slack thread anyone may
+  approval lambdas as `ctx.principal`, dynamic instructions (`instructions.rb`)
+  as `context.principal`; `session.principal` stays the owner that HTTP routes
+  authorize against. In a shared Slack thread anyone may
   post and each person's turns run as them. Messages queued behind a turn fold
   into one next turn per run of messages from the same sender. Existing turns
   and queued messages take their session's principal when migrating.

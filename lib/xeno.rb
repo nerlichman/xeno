@@ -57,7 +57,7 @@ module Xeno
     end
 
     # The agent/instructions.rb entry point — dynamic instructions resolved at turn-stage time with
-    # the session context:
+    # the session (+context.session+) and the principal the turn runs as (+context.principal+):
     #
     #   Xeno.instructions do |context|
     #     "You are helping #{context.principal&.dig("name") || "a guest"}."

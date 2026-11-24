@@ -281,9 +281,10 @@ picks up edits). Two composable sources under `agent/`:
 
 - `instructions.md` — the static always-on prompt.
 - `instructions.rb` — `Xeno.instructions do |context| … end`, resolved fresh at
-  every turn stage with `context.session` and `context.principal` (the
-  current_user use case). The block's return is appended after the markdown,
-  separated by a blank line. Either file alone is sufficient; both compose.
+  every turn stage with `context.session` and `context.principal`, the principal
+  the turn runs as (the current_user use case; see Authorization). The block's
+  return is appended after the markdown, separated by a blank line. Either file
+  alone is sufficient; both compose.
   A block that raises at resolve time logs a warning and the turn proceeds on the
   static instructions — dynamic instructions can degrade, never brick. Keep the
   block fast: it runs on every turn.
@@ -336,10 +337,11 @@ Authentication (the configured lambda) answers "who is this"; **ownership** answ
   authenticated principal; Slack: the user, workspace and channel ids; the dev UI: its
   own principal; schedules: the app principal), and a turn runs as the principal of the
   message that started it. Tools read it as `principal`, approval and approvers lambdas
-  as `ctx.principal`. `session.principal` stays the owner and only decides who may act
-  on the session over HTTP. Over HTTP the two are the same principal; in a shared Slack
-  thread anyone may post, and each of their turns runs as them. Messages queued behind
-  a turn fold into one next turn per run of messages from the same sender.
+  as `ctx.principal`, dynamic instructions as `context.principal`. `session.principal`
+  stays the owner and only decides who may act on the session over HTTP. Over HTTP the
+  two are the same principal; in a shared Slack thread anyone may post, and each of
+  their turns runs as them. Messages queued behind a turn fold into one next turn per
+  run of messages from the same sender.
 - **Approvals** answer to the requester, the principal of the turn that asked:
   `Xeno::Inputs` refuses an approval or denial from anyone else
   (`Xeno::ResponderRefused`; HTTP 403), whatever the door. Slack compares the user and

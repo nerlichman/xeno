@@ -124,6 +124,31 @@ class DynamicInstructionsTest < ActiveSupport::TestCase
     end
   end
 
+  test "a turn's dynamic instructions see the principal it runs as, not the session's" do
+    fake = start_fake_llm { |_body| FakeLLM.text("hello") }
+    definition = TestDefinition.new(
+      instructions: "Static.",
+      dynamic_instructions: ->(ctx) { "You are helping #{ctx.principal&.dig('name')}." }
+    )
+    ada = { "name" => "Ada" }
+    grace = { "name" => "Grace" }
+
+    session = Xeno::Session.open!(message: "hi", principal: ada, definition: definition)
+    assert_nil session.receive_message!("queued behind Ada", principal: grace, definition: definition)
+    Xeno::TurnRunner.new(session.turns.sole, definition: definition).run
+    deferred = session.turns.order(:sequence).last
+    assert_equal grace, deferred.principal
+    Xeno::TurnRunner.new(deferred, definition: definition).run
+
+    staged = session.receive_message!("idle now", principal: grace, definition: definition)
+    Xeno::TurnRunner.new(staged, definition: definition).run
+
+    systems = fake.requests.map { |r| r["messages"].find { |m| m["role"] == "system" }&.fetch("content") }
+    assert_equal [ "Static.\n\nYou are helping Ada.", "Static.\n\nYou are helping Grace.",
+                   "Static.\n\nYou are helping Grace." ], systems
+    assert_equal ada, session.reload.principal, "the session keeps its owner"
+  end
+
   test "dynamic instructions re-resolve on every turn stage" do
     fake = start_fake_llm { |_body| FakeLLM.text("ok") }
     calls = 0

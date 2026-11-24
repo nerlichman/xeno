@@ -25,10 +25,10 @@ class TestDefinition
   def errors? = false
   def dynamic_instructions? = !@dynamic_instructions.nil?
 
-  def instructions_for(session: nil)
+  def instructions_for(session: nil, principal: session&.principal)
     parts = [ @instructions ]
     if @dynamic_instructions
-      context = Xeno::AgentDefinition::InstructionContext.new(session: session, principal: session&.principal)
+      context = Xeno::AgentDefinition::InstructionContext.new(session: session, principal: principal)
       parts << @dynamic_instructions.call(context).to_s
     end
     parts.compact.map(&:strip).reject(&:empty?).join("\n\n").presence

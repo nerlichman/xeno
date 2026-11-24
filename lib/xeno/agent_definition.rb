@@ -15,7 +15,7 @@ module Xeno
 
     Schedule = Struct.new(:name, :cron, :prompt, keyword_init: true)
 
-    # What agent/instructions.rb's block receives.
+    # What agent/instructions.rb's block receives: the session and the principal the turn runs as.
     InstructionContext = Struct.new(:session, :principal, keyword_init: true)
 
     attr_reader :root, :name, :config, :instructions, :dynamic_instructions,
@@ -68,12 +68,13 @@ module Xeno
     def dynamic_instructions? = !@dynamic_instructions.nil?
 
     # The system prompt for one turn: static markdown first, then the dynamic block's return,
-    # resolved fresh at every turn stage with the session context. A raising block never bricks the
-    # session — the turn proceeds on the static instructions and the failure is logged.
-    def instructions_for(session: nil)
+    # resolved fresh at every turn stage with the session and the turn's +principal+. A raising
+    # block never bricks the session — the turn proceeds on the static instructions and the failure
+    # is logged.
+    def instructions_for(session: nil, principal: session&.principal)
       parts = [ instructions ]
       if @dynamic_instructions
-        context = InstructionContext.new(session: session, principal: session&.principal)
+        context = InstructionContext.new(session: session, principal: principal)
         begin
           parts << @dynamic_instructions.call(context).to_s
         rescue StandardError => e
@@ -120,7 +121,7 @@ module Xeno
     end
 
     # agent/instructions.rb — `Xeno.instructions do |context| ... end`, resolved at turn-stage time
-    # (context: session, principal) and appended to the static markdown.
+    # (context: session, the turn's principal) and appended to the static markdown.
     def load_dynamic_instructions
       file = root.join("instructions.rb")
       return unless file.file?
