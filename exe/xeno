@@ -132,6 +132,12 @@ when "server"
 when "info"
   abort "no config.ru here — run inside an app created with `xeno new`" unless File.exist?("config.ru")
 
+  # The keys in .env, as config.ru loads them for `xeno server`.
+  begin
+    require "dotenv/load"
+  rescue LoadError
+    nil
+  end
   require "xeno/standalone"
   Xeno.rails_app
   require "xeno/info"

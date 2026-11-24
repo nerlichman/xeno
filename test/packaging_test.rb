@@ -44,4 +44,31 @@ class PackagingTest < ActiveSupport::TestCase
       refute_match(/image_processing/, output)
     end
   end
+
+  test "xeno info reads the app's .env, as xeno server does" do
+    Dir.mktmpdir do |dir|
+      app = File.join(dir, "demo_agent")
+      assert system(RbConfig.ruby, File.join(ROOT, "exe/xeno"), "new", app, out: File::NULL)
+      File.write(File.join(app, ".env"), "ANTHROPIC_API_KEY=key-from-dotenv\n")
+      File.write(File.join(app, "agent", "agent.rb"), <<~AGENT)
+        RubyLLM.configure { |c| c.anthropic_api_key = ENV["ANTHROPIC_API_KEY"] }
+
+        Xeno.agent do
+          model "claude-sonnet-4-6"
+        end
+      AGENT
+
+      env = { "BUNDLE_GEMFILE" => File.join(ROOT, "Gemfile"), "XENO_SKIP_MODEL_REFRESH" => "1",
+              "RAILS_ENV" => "development", "DATABASE_URL" => nil, "XENO_DATABASE" => nil,
+              "ANTHROPIC_API_KEY" => nil }
+      output, status = Open3.capture2e(
+        env, RbConfig.ruby, "-rbundler/setup", "-I", File.join(ROOT, "lib"), File.join(ROOT, "exe/xeno"), "info",
+        chdir: app
+      )
+
+      assert status.success?, output
+      assert_match(/^Model: claude-sonnet-4-6$/, output)
+      assert_empty output.lines.grep(/anthropic_api_key/)
+    end
+  end
 end
