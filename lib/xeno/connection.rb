@@ -37,21 +37,45 @@ module Xeno
       Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::EADDRNOTAVAIL, SocketError, Net::OpenTimeout
     ].freeze
 
-    # The SDK's stdio transport, marking a request that failed before its line was written: the
-    # server never saw it. The SDK yields once the line is written.
+    # The SDK's stdio transport, sending one request at a time and marking a request that failed
+    # before its line was written: the server never saw it. The SDK yields once the line is written.
     class StdioTransport < MCP::Client::Stdio # :nodoc:
       class Unsent < MCP::Client::RequestHandlerError; end
+      class Busy < Unsent; end
 
+      def initialize(**)
+        super
+        @idle = Thread::Queue.new([ true ])
+      end
+
+      # The SDK's read loop skips answers to other requests, so two requests in flight could each
+      # lose theirs: a request waits for the one before it, up to the read timeout. A request left
+      # without its answer closes the server, which may still be running it.
       def send_request(request:)
-        written = false
-        super do
-          written = true
-          yield if block_given?
+        unless @idle.pop(timeout: @read_timeout)
+          raise Busy.new("Timed out waiting for the server's previous call to finish, so this call was not sent",
+                         request, error_type: :internal_error)
         end
-      rescue MCP::Client::RequestHandlerError => e
-        raise if written
 
-        raise Unsent.new(e.message, e.request, error_type: e.error_type, original_error: e.original_error)
+        written = false
+        begin
+          raise MCP::Client::RequestHandlerError.new("Server process was closed", request) unless connected?
+
+          super do
+            written = true
+            yield if block_given?
+          end
+        rescue IOError => e
+          raise MCP::Client::RequestHandlerError.new("Server connection closed during the call", request,
+                                                     error_type: :internal_error, original_error: e)
+        rescue MCP::Client::RequestHandlerError => e
+          raise Unsent.new(e.message, e.request, error_type: e.error_type, original_error: e.original_error) unless written
+
+          close
+          raise
+        ensure
+          @idle << true
+        end
       end
     end
 
@@ -95,7 +119,8 @@ module Xeno
     # +:stdio+ spawns the command as a child of this process; it dies with the process, which is
     # exactly right — a parked session holds no connection. The child sees only the variables in
     # +env:+ plus a few basics such as PATH and HOME; +inherit_env: true+ hands it this process's
-    # whole environment. +read_timeout:+ bounds each response (default 30 seconds).
+    # whole environment. +read_timeout:+ bounds each response (default 30 seconds). Calls take
+    # turns, one in flight at a time, and a call waits up to +read_timeout+ for its turn.
     #
     # Either way +connect_timeout:+ bounds the whole connect, handshake included (default 30
     # seconds).
@@ -192,10 +217,11 @@ module Xeno
     end
 
     # Calls a remote tool and returns model-readable content. A call that never reached the server
-    # (a stale client) drops the client and retries once on a fresh connection, and a failed
-    # connect raises at once: connection_call converts either into an error tool result. A call
-    # that may have reached the server, one that timed out or broke off, raises
-    # Xeno::OutcomeUnknown and is never sent again, since the server may have run it.
+    # (a stale client) drops the client and retries once on a fresh connection; a failed connect,
+    # and a stdio call whose wait for its turn ran out, raise at once: connection_call converts
+    # them into an error tool result. A call that may have reached the server, one that timed out
+    # or broke off, raises Xeno::OutcomeUnknown and is never sent again, since the server may have
+    # run it.
     def call_tool(bare_name, arguments)
       format_result(send_call(bare_name, arguments, retry_stale: true))
     end
@@ -276,14 +302,14 @@ module Xeno
         client.call_tool(name: bare_name, arguments: arguments)
       rescue MCP::Client::RequestHandlerError => e
         if reached_server?(e)
-          # A stdio server that never answered may still be busy with the call, and would make the
-          # next one wait behind it: the next call gets a fresh child instead.
-          Connections.pool.drop(name) if client.transport.is_a?(MCP::Client::Stdio)
+          # The transport closed a stdio server left without its answer; the next call starts a fresh one.
+          Connections.pool.drop(name, client) if client.transport.is_a?(MCP::Client::Stdio)
           raise Xeno::OutcomeUnknown, [ e.message, e.original_error&.message ].compact.join(": ")
         end
-        raise unless retry_stale
+        # A fresh connection would mean closing the busy one, under the call it is running.
+        raise if !retry_stale || e.is_a?(StdioTransport::Busy)
 
-        Connections.pool.drop(name)
+        Connections.pool.drop(name, client)
         send_call(bare_name, arguments, retry_stale: false)
       end
     end

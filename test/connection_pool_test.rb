@@ -42,12 +42,13 @@ class ConnectionPoolTest < ActiveSupport::TestCase
     end
   end
 
-  def slow(read_timeout: 1)
+  def slow(read_timeout: 1, concurrent: false)
     mark = @mark
-    log = @log
+    env = { "SLOW_LOG" => @log }
+    env["CONCURRENT"] = "1" if concurrent
     Xeno::Connection.new(:remote) do
       description "A server whose calls are slow or never come back"
-      transport :stdio, command: [ RbConfig.ruby, SLOW, mark ], env: { "SLOW_LOG" => log }, read_timeout: read_timeout
+      transport :stdio, command: [ RbConfig.ruby, SLOW, mark ], env: env, read_timeout: read_timeout
       approval :never
     end
   end
@@ -61,6 +62,15 @@ class ConnectionPoolTest < ActiveSupport::TestCase
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     value = yield
     [ value, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started ]
+  end
+
+  # The block on a thread of its own, whose value is the block's result or the error it raised.
+  def in_thread(&block)
+    Thread.new do
+      block.call
+    rescue StandardError => e
+      e
+    end
   end
 
   test "a failed connect closes the stdio child it started" do
@@ -188,6 +198,76 @@ class ConnectionPoolTest < ActiveSupport::TestCase
     refute_equal first, answer, "from a fresh child"
     assert_operator cost, :<, 1.0
     assert_equal 1, children, "the timed-out child was closed"
+  end
+
+  test "calls on one stdio connection take turns: the second waits for the first, and each gets its own answer" do
+    connection = slow(read_timeout: 3, concurrent: true)
+    connection.call_tool("slow", { "seconds" => 0 })
+
+    first = in_thread { connection.call_tool("slow", { "seconds" => 1 }) }
+    sleep 0.2
+    second = in_thread { timed { connection.call_tool("slow", { "seconds" => 0 }) } }
+
+    assert first.join(8) && second.join(8), "a call never came back"
+    answer, waited = second.value
+    assert_match(/\Aslept 1 in \d+\z/, first.value)
+    assert_match(/\Aslept 0 in \d+\z/, answer)
+    assert_operator waited, :>=, 0.6, "the second call was sent while the first still waited for its answer"
+    assert_equal [ "slow 0", "slow 1", "slow 0" ], calls
+  end
+
+  test "a call waiting for a busy stdio connection gives up after its read timeout, without being sent" do
+    call = Xeno::Connections::ConnectionCall.new
+    call.definition = TestDefinition.new(connections: { "remote" => slow })
+    call.execute(tool: "remote__slow", arguments: { "seconds" => 0 })
+
+    first = in_thread { call.execute(tool: "remote__slow", arguments: { "seconds" => 3 }) }
+    sleep 0.2
+    result, cost = timed { call.execute(tool: "remote__slow", arguments: { "seconds" => 0 }) }
+
+    assert_match(/\Aremote__slow failed: .*this call was not sent/, result[:error])
+    assert_operator cost, :<, 1.6, "it waited one read timeout"
+    assert first.join(8), "the first call never came back"
+    assert_instance_of Xeno::OutcomeUnknown, first.value
+    assert_equal [ "slow 0", "slow 3" ], calls, "the waiting call never reached the server"
+  end
+
+  test "a stdio call whose stream is closed under it ends with its outcome unknown" do
+    connection = slow(read_timeout: 5)
+    connection.call_tool("slow", { "seconds" => 0 })
+
+    first = in_thread { connection.call_tool("slow", { "seconds" => 2 }) }
+    sleep 0.3
+    Xeno::Connections.pool.drop(connection.name)
+
+    assert first.join(8), "the call never came back"
+    assert_instance_of Xeno::OutcomeUnknown, first.value
+    assert_match(/closed/, first.value.message)
+    assert_equal [ "slow 0", "slow 2" ], calls
+  end
+
+  test "dropping a client the pool has since replaced leaves the replacement in place" do
+    connection = slow
+    connection.call_tool("slow", { "seconds" => 0 })
+    stale = Xeno::Connections.pool.client(connection)
+    Xeno::Connections.pool.drop(connection.name)
+    current = Xeno::Connections.pool.client(connection)
+
+    Xeno::Connections.pool.drop(connection.name, stale)
+    assert_same current, Xeno::Connections.pool.client(connection)
+    assert_match(/\Aslept 0 in \d+\z/, connection.call_tool("slow", { "seconds" => 0 }))
+  end
+
+  test "calls on one HTTP connection run side by side" do
+    connection = http_server(timeout: 5)
+    connection.call_tool("slow", { "seconds" => 0 })
+
+    answers, cost = timed do
+      [ 1, 1 ].map { |seconds| in_thread { connection.call_tool("slow", { "seconds" => seconds }) } }.map(&:value)
+    end
+
+    assert_equal [ "slept 1", "slept 1" ], answers
+    assert_operator cost, :<, 1.8, "the second call waited for the first"
   end
 
   test "a hung server's connect fails within connect_timeout, though the handshake asks twice" do

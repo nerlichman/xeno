@@ -37,8 +37,14 @@ module Xeno
         end
       end
 
-      def drop(name)
-        close(@mutex.synchronize { @entries.delete(name.to_s) })
+      # Removes the connection's entry and closes its client. Given a client, only while the entry
+      # still holds it, so a caller with a stale client never closes the one that replaced it.
+      def drop(name, client = nil)
+        slot = @mutex.synchronize do
+          current = @entries[name.to_s]
+          @entries.delete(name.to_s) if current && (client.nil? || current.client.equal?(client))
+        end
+        close(slot)
       end
 
       def reset!

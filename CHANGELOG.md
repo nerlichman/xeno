@@ -33,8 +33,10 @@ after the API has held still through early-adopter feedback.
   that times out or breaks off before its answer arrives ends `interrupted`,
   as a call cut off by a crash does, and the model reads that it may have
   partly run or still be running. A stdio server left that way is closed, so
-  the next call starts a fresh one instead of waiting behind it.
-  Guide: docs/connections.md.
+  the next call starts a fresh one instead of waiting behind it. Calls through
+  one stdio connection take turns: a call waits up to `read_timeout` for the
+  one in flight, and is not sent if the wait runs out. HTTP calls run side by
+  side. Guide: docs/connections.md.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
 - `approvers ->(ctx) { ... }` on a tool or a connection lets people other than

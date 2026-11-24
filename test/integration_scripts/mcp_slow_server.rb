@@ -3,6 +3,8 @@
 # An MCP stdio server for tests of calls that do not come back. slow sleeps the seconds it is
 # given, then answers with the server's pid; crash exits mid-call without answering. Each call
 # appends a line to SLOW_LOG. Any arguments are ignored: tests pass a marker to find the process by.
+# With CONCURRENT set, each request is answered on a thread of its own, so a short call sent after a
+# long one is answered first.
 require "mcp"
 
 def log(line)
@@ -32,4 +34,16 @@ class CrashTool < MCP::Tool
 end
 
 server = MCP::Server.new(name: "xeno_test_slow", version: "0.0.1", tools: [ SlowTool, CrashTool ])
-MCP::Server::Transports::StdioTransport.new(server).open
+transport = MCP::Server::Transports::StdioTransport.new(server)
+if ENV["CONCURRENT"]
+  session = MCP::ServerSession.new(server: server, transport: transport)
+  writes = Mutex.new
+  $stdin.each_line do |line|
+    Thread.new do
+      response = session.handle_json(line.strip)
+      writes.synchronize { transport.send_response(response) } if response
+    end
+  end
+else
+  transport.open
+end

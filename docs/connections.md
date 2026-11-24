@@ -151,6 +151,11 @@ off by a crash does: the model reads that it did not finish, may have partly run
 running, and to check before repeating it. A stdio server left that way is closed, so the
 next call starts a fresh one instead of waiting behind the call it may still be running.
 
+Calls through one stdio connection take turns, since they share one pipe to the server: a
+call that arrives while another is in flight waits for it, up to
+`read_timeout`. If the wait runs out, the call is not sent and the model reads that it was not
+sent, so it may try again. Calls over HTTP each get their own request and run side by side.
+
 Each connection connects on its own, so a slow server never holds up another connection's
 discovery or calls. A connection that fails to connect or to list its tools is unavailable
 for 30 seconds: until then `connection_search` reports it at once and `connection_call`
