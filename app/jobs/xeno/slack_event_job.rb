@@ -11,6 +11,8 @@ module Xeno
     discard_on ActiveJob::DeserializationError
 
     def perform(payload)
+      # Loading the agent registers its channels; a fresh worker may not have loaded it yet.
+      Xeno.definition
       channel = Channels.registry[:slack]
       return unless channel
 

@@ -99,6 +99,32 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_equal "chal-123", JSON.parse(response.body)["challenge"]
   end
 
+  test "the endpoint loads the agent's channels itself, so a fresh process answers Slack" do
+    Xeno.reset_definition!
+    Xeno::Channels.registry.clear
+
+    signed_post({ type: "url_verification", challenge: "chal-fresh" },
+                secret: ENV.fetch("SLACK_SIGNING_SECRET", "dummy-signing-secret"))
+    assert_response :success
+    assert_equal "chal-fresh", JSON.parse(response.body)["challenge"]
+  end
+
+  test "the event job loads the agent's channels itself, so a fresh worker handles the event" do
+    start_fake_llm { Xeno::FakeLLM.text("hi") }
+    previous_api_base = ENV["FAKE_SLACK_URL"]
+    ENV["FAKE_SLACK_URL"] = @fake_slack.url # where the dummy's channel file posts once it loads
+    Xeno.reset_definition!
+    Xeno::Channels.registry.clear
+
+    Xeno::SlackEventJob.perform_now(mention_event("<@UBOT> hello from a fresh worker", ts: "7000.1").as_json)
+
+    session = Xeno::Session.find_by(continuation_token: "slack:C42:7000.1")
+    assert session, "expected the mention to start a session"
+    assert_equal "slack", session.channel
+  ensure
+    ENV["FAKE_SLACK_URL"] = previous_api_base
+  end
+
   test "signature verification fails closed" do
     # Wrong secret.
     signed_post(mention_event("hi"), secret: "wrong-secret")

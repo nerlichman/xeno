@@ -9,6 +9,8 @@ module Xeno
     skip_before_action :authenticate!
 
     def events
+      # Loading the agent registers its channels; the first request a process serves may be this one.
+      Xeno.definition
       channel = Channels.registry[:slack]
       return head :not_found unless channel
 
