@@ -28,7 +28,11 @@ module Xeno
         if plan[:compact].size < 2
           record_compaction_result(compacted_messages: 0)
         else
+          checkpoint_cancel!
           summary = with_heartbeat { compaction_summary(plan[:compact]) }
+          # The summary call is a plain chat, which never reads the cancel flag: a cancel that
+          # arrived during it drops the summary here, before anything is replaced.
+          checkpoint_cancel!
           apply_compaction!(plan, summary)
         end
       end

@@ -359,6 +359,40 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     @fake_slack.update_responses = []
   end
 
+  test "stream_replies: a cancel during the stream stops the reply and ends the turn cancelled" do
+    @channel.stream_replies true
+    answer = "one two three four five six"
+    fake = start_fake_llm { |_body| FakeLLM.text(answer) }
+    fake.stream_delay = 0.6 # RubyLLM reads the flag between deltas, at most once a second
+    # The cancel lands once the first delta is in the thread, on a record of its own, as the
+    # cancel endpoint's would. It is set from the runner's thread: during a request, the test's
+    # one database connection is not free for the fake server's.
+    cancelled = false
+    @channel.define_singleton_method(:streamer_for) do |session|
+      super(session).tap do |streamer|
+        streamer.define_singleton_method(:push) do |chunk|
+          super(chunk)
+          Xeno::Session.find(session.id).chat.cancel unless cancelled
+          cancelled = true
+        end
+      end
+    end
+
+    perform_enqueued_jobs do
+      signed_post(mention_event("stream to me", channel: "C82", ts: "9200.1").merge(event_id: "Ev0102"))
+    end
+
+    session = Xeno::Session.order(:id).last
+    assert_equal "cancelled", session.turns.sole.status
+    assert_equal [ "cancelled" ], outcomes(session, "model.settled")
+    assert_equal 1, @fake_slack.posts.size, "the streamed post, and no completion post after it"
+    shown = [ @fake_slack.posts.sole["text"], *@fake_slack.updates.map { |update| update["text"] } ]
+    assert answer.start_with?(shown.last.strip), "the thread shows the start of the answer"
+    refute_includes shown, answer, "the reply stopped before the whole answer"
+  ensure
+    @channel.stream_replies false
+  end
+
   test "a Slack retry storm produces exactly one session and one message (event_id dedup)" do
     start_fake_llm { |_body| FakeLLM.text("stormy") }
 

@@ -733,10 +733,10 @@ module Xeno
     end
 
     # A running turn is cancelled through the chat's persisted `cancelled` flag, set from another
-    # process. The runner reads it itself before each model call and before each tool call it would
-    # run or park: RubyLLM reads it only at its own checkpoints and at most once a second, so a fast
-    # turn would run to the end. It only reads: clearing would be a write no claim token fences,
-    # and the next claim clears the flag anyway.
+    # process. The runner reads it itself before each model call (and after a compaction's summary
+    # call) and before each tool call it would run or park: RubyLLM reads it only at its own
+    # checkpoints and at most once a second, so a fast turn would run to the end. It only reads:
+    # clearing would be a write no claim token fences, and the next claim clears the flag anyway.
     def checkpoint_cancel!
       raise RubyLLM::CancelledError if Chat.uncached { Chat.where(id: @chat.id).pick(:cancelled) }
     end

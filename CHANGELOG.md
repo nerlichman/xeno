@@ -279,7 +279,10 @@ after the API has held still through early-adopter feedback.
   it relied on RubyLLM, which reads the flag at most once a second, so a turn
   whose model calls and tools were quick ran to the end with the cancel
   ignored. A tool already running finishes first, and calls left without a
-  result are settled as denied.
+  result are settled as denied. A compaction turn reads the flag too, before
+  its summary call and before it replaces anything, so a cancel during the
+  summary call ends it cancelled with the transcript as it was; before, the
+  compaction finished.
 - A message to an agent whose model's provider has no API key gets the setup
   steps instead of a raw 500: the environment variable to set and the
   `RubyLLM.configure` line for `agent/agent.rb`. HTTP answers 503 with the

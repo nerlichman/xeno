@@ -205,6 +205,33 @@ class CompactionTest < ActiveSupport::TestCase
     assert_equal 1, session.events.where(event_type: "context.settled").count
   end
 
+  test "a cancel during a compaction ends it cancelled and leaves the transcript as it was" do
+    session = nil
+    fake = start_fake_llm do |body|
+      if summarizer_request?(body)
+        Xeno::Session.find(session.id).chat.cancel # the cancel endpoint, as another process would
+        FakeLLM.text("A summary that must not replace anything.")
+      else
+        FakeLLM.text("ok", usage: { prompt: 100, completion: 10 })
+      end
+    end
+    definition = TestDefinition.new
+    session = Xeno::Session.open!(message: "first", definition: definition)
+    run_next_turn(session, definition)
+    session.receive_message!("second")
+    run_next_turn(session, definition)
+    before = session.chat.reload.messages_association.order(:id).pluck(:id, :role, :content)
+
+    compaction_turn = session.stage_compaction_turn!(reason: "manual")
+    assert_equal :cancelled, Xeno::TurnRunner.new(compaction_turn, definition: definition).run
+
+    assert_equal 1, fake.requests.count { |body| summarizer_request?(body) }, "the summary call ran"
+    assert_equal before, session.chat.reload.messages_association.order(:id).pluck(:id, :role, :content)
+    assert_equal "cancelled", compaction_turn.reload.status
+    assert_equal [ "cancelled" ], outcomes(session, "context.settled")
+    assert_equal "cancelled", outcomes(session, "turn.settled").last
+  end
+
   test "too little history: compaction completes as a recorded no-op" do
     start_compaction_fake { |_body| FakeLLM.text("hi", usage: { prompt: 10, completion: 5 }) }
     definition = TestDefinition.new

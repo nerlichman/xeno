@@ -180,11 +180,16 @@ call it would run or park, so the cancel lands at the next step boundary: a mode
 or tool already in flight finishes, nothing after it starts, calls left without a result
 are settled with denial results, and the turn ends `turn.settled` with outcome
 `cancelled`. RubyLLM also reads the flag inside a model call, at most once a second, so
-a long call can be cut short, ending `model.settled` with outcome `cancelled`. A cancel
-that arrives while the model writes the final answer is too late unless that read cuts
-the call: the turn completes, and the next turn clears the flag when it starts. A parked
-turn cancels instantly (its dangling tool calls are settled with denial results first,
-so the session keeps chatting).
+a long call can be cut short, ending `model.settled` with outcome `cancelled`. On a
+channel that streams (Slack's post-then-edit), that read falls between deltas: the reply
+stops where it is, the thread keeps what it showed, and the transcript keeps the streamed
+text as a reply marked cancelled. A cancel that arrives while the model writes the final
+answer is too late unless that read cuts the call: the turn completes, and the next turn
+clears the flag when it starts. A compaction turn reads the flag before its summary call
+and again before it replaces anything; its summary call never reads it, so a cancel
+during the call lands when it returns, and the compaction ends `cancelled` with the
+transcript as it was. A parked turn cancels instantly (its dangling tool calls are
+settled with denial results first, so the session keeps chatting).
 
 **Steering** is the default for every message (`Session#receive_message!`, the
 messages endpoint, the dev UI, Slack). Every arriving message takes the session row
