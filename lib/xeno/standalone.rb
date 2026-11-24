@@ -57,6 +57,9 @@ module Xeno
     config.active_storage.service_configurations = {
       "xeno_local" => { "service" => "Disk", "root" => APP_ROOT.join("storage", "files").to_s }
     }
+    # Files reach the model as they came: nothing makes image variants, so the app does not need
+    # the image_processing gem Active Storage asks for at every boot.
+    config.active_storage.variant_processor = :disabled
 
     def config.database_configuration
       {

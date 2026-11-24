@@ -86,7 +86,8 @@ after the API has held still through early-adopter feedback.
   at the size cap even when Slack sends no size, the bot token is only sent to
   Slack's hosts, and a thread reply that carries files is never read as an
   answer, only as a message. Standalone sets ActiveStorage up at boot
-  (Disk service under storage/files); mounted apps run
+  (Disk service under storage/files, image variants off, so no
+  image_processing gem is needed); mounted apps run
   `bin/rails active_storage:install` once.
 - Slack approvals are Block Kit cards: the tool's label and preview with
   Approve/Deny buttons. Questions with choices render option buttons the

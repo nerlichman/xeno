@@ -270,6 +270,7 @@ bin/rails test                     # the whole suite: offline, deterministic fak
 script/demo.sh                     # the kill -9 demo, narrated
 script/verify_generators.sh        # generators against a fresh rails new app
 script/verify_standalone.sh        # the standalone one-process arc
+script/verify_upgrade.sh           # 0.0.2 apps upgraded to this checkout (needs network)
 ```
 
 Tests run against a scripted fake server: no network, no keys, no flake. The kill-and-resume arcs use real processes and real signals.

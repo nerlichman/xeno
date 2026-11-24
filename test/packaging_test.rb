@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "open3"
 
-# What an app gets when it installs xeno: the dependency versions the gem admits, and the
-# Gemfile a new standalone app starts from.
+# What an app gets when it installs xeno: the dependency versions the gem admits, the Gemfile a
+# new standalone app starts from, and what that app says when it boots.
 class PackagingTest < ActiveSupport::TestCase
   ROOT = File.expand_path("..", __dir__)
 
@@ -26,6 +27,21 @@ class PackagingTest < ActiveSupport::TestCase
 
       major, minor = Xeno::VERSION.split(".")
       assert_includes File.readlines(File.join(app, "Gemfile"), chomp: true), %(gem "xeno", "~> #{major}.#{minor}.0")
+    end
+  end
+
+  test "a standalone app boots without asking for gems it does not need" do
+    Dir.mktmpdir do |dir|
+      # Its own SQLite file under dir, whatever database this suite runs on.
+      env = { "BUNDLE_GEMFILE" => File.join(ROOT, "Gemfile"), "XENO_SKIP_MODEL_REFRESH" => "1",
+              "RAILS_ENV" => "development", "DATABASE_URL" => nil, "XENO_DATABASE" => nil }
+      output, status = Open3.capture2e(
+        env, RbConfig.ruby, "-rbundler/setup", "-I", File.join(ROOT, "lib"), "-e", 'require "xeno/standalone"; Xeno.rails_app',
+        chdir: dir
+      )
+
+      assert status.success?, output
+      refute_match(/image_processing/, output)
     end
   end
 end
