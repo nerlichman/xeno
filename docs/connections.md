@@ -134,15 +134,17 @@ server's schema, a tool body raising server-side — becomes an error tool resul
 read and recover from. It never crashes the turn. A transport error drops the process-wide
 client and retries once on a fresh connection before giving up.
 
-Remote tools whose schemas fail JSON Schema meta-validation are skipped at discovery with a
-logged warning (a foreign server's garbage must not become a provider 400 that fails your
-turn).
+Remote tools whose names break MCP's naming rule (`[A-Za-z0-9_.-]`, 1 to 128 characters) or
+whose schemas fail JSON Schema meta-validation are skipped at discovery with a logged warning:
+a foreign server's garbage must not become a provider 400 that fails your turn, or a line on
+an approval card.
 
 ## Approval cards
 
 Connection tools get a generic card: the qualified name with the first scalar arguments as
 the label, the full arguments pretty-printed as the preview. Authored tools can do better —
-see `Xeno::Tool.label`/`.preview`.
+see `Xeno::Tool.label`/`.preview`. Slack renders the label and preview as plain text, so
+nothing a remote server or the model writes into them can format the card.
 
 ## Large results
 

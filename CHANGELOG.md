@@ -18,7 +18,9 @@ after the API has held still through early-adopter feedback.
   `<connection>__<tool>` names. Connection-level approval policies gate every
   call (default `:always`), the approval record carries the qualified name and
   the model-authored arguments, and nothing about a connection is serialized:
-  a resumed session reconnects on first use. Guide: docs/connections.md.
+  a resumed session reconnects on first use. Remote tools whose names break
+  MCP's naming rule are skipped at discovery with a warning, like tools with
+  invalid schemas. Guide: docs/connections.md.
 - Approval lambdas (authored tools and connections) may return `:approve` or
   `:deny` to decide without a human; any other truthy return parks as before.
 - `approvers ->(ctx) { ... }` on a tool or a connection lets people other than
@@ -55,10 +57,11 @@ after the API has held still through early-adopter feedback.
   replaces the card; a dedup claim keeps buttons and the text protocol from
   double-resolving. The text protocol is unchanged and stays the fallback.
 - Tools can describe their calls for approval cards: `self.label(arguments)`
-  (one line) and `self.preview(arguments)` (markdown). The dev UI renders
-  both — clamped, escaped, with the raw arguments kept visible as the record
-  of what was approved. Defaults degrade to the previous name-plus-arguments
-  rendering.
+  (one line) and `self.preview(arguments)` (a short block of text). The dev UI
+  and Slack render both as written — clamped, escaped, never formatted (Slack
+  uses `plain_text`), with the raw arguments kept visible in the dev UI as the
+  record of what was approved. Defaults degrade to the previous
+  name-plus-arguments rendering.
 - Standalone mode now owns its Solid Queue worker config: turn concurrency is
   set by `XENO_TURN_CONCURRENCY` (default 10, was Solid Queue's silent 3), the
   SQLite pool is sized to match, and an app-owned `config/queue.yml` or

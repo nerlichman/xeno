@@ -127,7 +127,7 @@ module Xeno
             choices = Array(action.input&.dig("choices"))
             choices.any? ? "❓ #{question} (#{choices.join(' / ')})" : "❓ #{question}"
           else
-            prompt = "⏸ Approval needed: `#{action.tool_name}(#{action.input.to_json})` — reply *approve* or *deny*."
+            prompt = "⏸ Approval needed: #{code_span("#{action.tool_name}(#{action.input.to_json})")} — reply *approve* or *deny*."
             [ prompt, ToolCard.for(action.tool_name, action.input).scope ].compact.join(" ")
           end
         end
@@ -139,15 +139,17 @@ module Xeno
       end
 
       # One approval card: the ToolCard label, its preview when there is one, and the buttons. The
-      # button value is the action id — the interaction handler resolves it like any other input.
+      # label and preview carry text a tool, a remote server or the model wrote, so they render as
+      # plain_text: nothing in them can format the card. The button value is the action id — the
+      # interaction handler resolves it like any other input.
       def approval_blocks(action)
         card = ToolCard.for(action.tool_name, action.input)
         blocks = [ {
           type: "section",
-          text: { type: "mrkdwn", text: "⏸ *Approval needed*\n`#{escape_mrkdwn(card.label)}`" }
+          text: { type: "plain_text", text: "⏸ Approval needed\n#{card.label}", emoji: false }
         } ]
         if card.preview
-          blocks << { type: "section", text: { type: "mrkdwn", text: escape_mrkdwn(card.preview)[0, 2900] } }
+          blocks << { type: "section", text: { type: "plain_text", text: card.preview[0, 2900], emoji: false } }
         end
         if card.scope
           blocks << { type: "context", elements: [ { type: "plain_text", text: card.scope, emoji: false } ] }
@@ -340,8 +342,8 @@ module Xeno
         by = "<@#{principal['user_id']}>"
         case decision
         when "answered" then "💬 #{escape_mrkdwn(answer)} — answered by #{by}"
-        when "approved" then "✅ Approved by #{by}: `#{escape_mrkdwn(ToolCard.for(action.tool_name, action.input).label)}`"
-        else "⛔️ Denied by #{by}: `#{escape_mrkdwn(ToolCard.for(action.tool_name, action.input).label)}`"
+        when "approved" then "✅ Approved by #{by}: #{code_span(ToolCard.for(action.tool_name, action.input).label)}"
+        else "⛔️ Denied by #{by}: #{code_span(ToolCard.for(action.tool_name, action.input).label)}"
         end
       end
 
@@ -391,6 +393,12 @@ module Xeno
 
       def escape_mrkdwn(text)
         text.to_s.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
+      end
+
+      # Text inside a code span is never formatted, so only a backtick could close the span
+      # early; it becomes a lookalike.
+      def code_span(text)
+        "`#{escape_mrkdwn(text).tr('`', 'ˋ')}`"
       end
 
       def handle_message(event)

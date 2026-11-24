@@ -86,8 +86,9 @@ module Xeno
         "#{tool_name}(#{arguments.to_json})"
       end
 
-      # Markdown showing what this call is about to do, shown under the label on approval cards.
-      # nil (the default) means there is nothing to preview:
+      # Text showing what this call is about to do, shown under the label on approval cards as
+      # written: cards never format it, so markup and fences show literally. nil (the default)
+      # means there is nothing to preview:
       #
       #   def self.preview(arguments)
       #     "```diff\n-#{arguments[:old]}\n+#{arguments[:new]}\n```"

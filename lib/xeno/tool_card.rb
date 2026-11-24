@@ -2,7 +2,7 @@
 
 module Xeno
   # The human-facing rendering of one requested tool call: a one-line label and an optional
-  # markdown preview, built from the tool's own ::label/::preview, plus the scope of an approval
+  # text preview, built from the tool's own ::label/::preview, plus the scope of an approval
   # when it reaches past this one call. Approval surfaces (the dev UI, Slack cards) render cards;
   # the stored arguments stay the record of what was approved.
   #

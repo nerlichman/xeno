@@ -27,6 +27,10 @@ module Xeno
   class Connection
     SEPARATOR = "__"
 
+    # MCP's naming rule for tools. A name is metadata the card and the approval record show, so
+    # anything else is skipped at discovery.
+    TOOL_NAME = /\A[A-Za-z0-9_.-]{1,128}\z/
+
     # One remote tool as discovered and admitted: bare and qualified names, the model-facing
     # description, and the server's JSON Schema (passed to the model verbatim).
     DiscoveredTool = Struct.new(:connection_name, :name, :description, :input_schema, keyword_init: true) do
@@ -146,8 +150,9 @@ module Xeno
     # -- runtime -------------------------------------------------------------------------------
 
     # The admitted remote tools, discovered on first use in this process and memoized. Tools
-    # whose schema fails JSON Schema meta-validation are skipped with a warning — a foreign
-    # server's garbage must not become a provider 400.
+    # whose name breaks MCP's naming rule or whose schema fails JSON Schema meta-validation are
+    # skipped with a warning — a foreign server's garbage must not become a provider 400 or a
+    # line on an approval card.
     def tools
       Connections.pool.tools(self)
     end
@@ -175,6 +180,10 @@ module Xeno
 
     def discover_tools(client) # :nodoc: called by the pool under its lock
       client.tools.filter_map do |tool|
+        unless tool.name.is_a?(String) && tool.name.match?(TOOL_NAME)
+          Rails.logger.warn "xeno: connection #{name}: tool #{tool.name.to_s[0, 140].inspect} has an invalid name — skipped"
+          next
+        end
         next unless admitted?(tool.name)
 
         unless valid_schema?(tool.input_schema)

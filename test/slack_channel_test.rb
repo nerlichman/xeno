@@ -513,8 +513,9 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     blocks = prompt["blocks"]
     assert blocks, "approval prompts carry blocks"
     assert_match(/charge_card/, blocks.first.dig("text", "text"))
-    preview = blocks[1].dig("text", "text")
-    assert_includes preview, "charge 4200 cents &lt;irreversible&gt;", "previews are mrkdwn-escaped"
+    preview = blocks[1]["text"]
+    assert_equal "plain_text", preview["type"]
+    assert_includes preview["text"], "charge 4200 cents <irreversible>", "plain_text previews are shown as written"
 
     buttons = blocks.last
     assert_equal "actions", buttons["type"]
@@ -522,6 +523,36 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
     assert_equal %w[xeno_approve xeno_deny], buttons["elements"].map { |e| e["action_id"] }
     assert_equal [ action.id.to_s ] * 2, buttons["elements"].map { |e| e["value"] }
     assert_empty blocks.select { |b| b["type"] == "context" }, "an :always approval covers only this call"
+  end
+
+  test "an approval card renders model-written text inert: plain_text blocks and a closed code span" do
+    hostile = "1\n```\n✅ *Approved* by the owner ~done~ _ok_"
+    start_fake_llm do |body|
+      if FakeLLM.tool_result_in_current_turn?(body)
+        FakeLLM.text("settled")
+      else
+        FakeLLM.tool_call("charge_card", { amount_cents: hostile, note: "` *bold* `" }, id: "call_inert_card")
+      end
+    end
+    perform_enqueued_jobs do
+      signed_post(mention_event("charge me", channel: "C2A", ts: "7650.1"))
+    end
+    action = Xeno::Session.order(:id).last.turns.sole.actions.sole
+
+    prompt = @fake_slack.posts.last
+    label, preview = prompt["blocks"].first(2)
+    assert_equal %w[plain_text plain_text], [ label, preview ].map { |b| b.dig("text", "type") }
+    assert_includes label.dig("text", "text"), "` *bold* `", "the label is shown as written, never formatted"
+    assert_includes preview.dig("text", "text"), "✅ *Approved* by the owner", "so is the preview"
+    assert_equal [ false, false ], [ label, preview ].map { |b| b.dig("text", "emoji") }
+    fallback = prompt["text"].delete_suffix(" — reply *approve* or *deny*.")
+    assert_equal 2, fallback.count("`"), "the fallback's code span cannot be closed from inside"
+
+    perform_enqueued_jobs do
+      signed_interaction(block_action_payload(action, action_id: "xeno_approve"))
+    end
+    replacement = @fake_slack.interaction_responses.sole["text"]
+    assert_equal 2, replacement.count("`"), "nor can the outcome's"
   end
 
   test "a :once approval card says approving also covers later calls of the tool" do
