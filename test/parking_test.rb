@@ -432,6 +432,30 @@ class ParkingTest < ActiveSupport::TestCase
     assert_equal "approved", open_turn.actions.sole.reload.status
   end
 
+  test "a turn that parks after its session was reset cancels instead of reopening the session" do
+    resetting_gate = Class.new(Xeno::Tool) do
+      def self.tool_name = "resetting_gate"
+      description "Gated; the session is reset while the turn decides to ask."
+      approval(lambda do |ctx|
+        Xeno::Session.find(ctx.session.id).finish!("completed")
+        true
+      end)
+
+      def execute = { ran: true }
+    end
+    start_fake_llm do |body|
+      FakeLLM.tool_result?(body) ? FakeLLM.text("done") : FakeLLM.tool_call("resetting_gate", {}, id: "call_reset_race")
+    end
+    definition = TestDefinition.new(tools: { "resetting_gate" => resetting_gate })
+    session, turn = start_session(definition)
+
+    assert_equal :cancelled, Xeno::TurnRunner.new(turn, definition: definition).run
+    assert_equal "completed", session.reload.status, "the closed session stays closed"
+    assert_equal "cancelled", turn.reload.status
+    assert_equal "denied", turn.actions.sole.status, "nothing is left to answer"
+    assert_not_includes session.events.pluck(:event_type), "session.waiting"
+  end
+
   test "resolving a non-waiting action raises" do
     start_fake_llm(&charge_script)
     definition = TestDefinition.new(tools: { "charge_card" => ChargeCard })

@@ -81,8 +81,10 @@ Rules inherited from the RubyLLM v2 investigation (each empirically verified):
   recurring; `bin/rails xeno:reap` on other backends) re-enqueues turns with no live
   owner: stale `running` (dead worker, exhausted queue retries), stale `pending`
   (lost job), and `waiting` turns whose every action is resolved (a crash between
-  resolve and resume-enqueue). Genuinely parked turns are never touched; duplicates
-  are harmless because the claim CAS decides ownership.
+  resolve and resume-enqueue). Genuinely parked turns are never re-enqueued; duplicates
+  are harmless because the claim CAS decides ownership. A turn parked longer than
+  `turn_stale_after` whose input request was never delivered (a crash after the park
+  committed) gets it delivered, once.
 - **Chaining** — queued messages drain into ONE staged next turn when the session
   parks or the turn goes terminal (and immediately for messages sent to an
   already-parked session). Drained turns DEFER their transcript: the user rows are
@@ -95,7 +97,13 @@ Rules inherited from the RubyLLM v2 investigation (each empirically verified):
 
 A blocking action (unapproved gated tool, unanswered `ask_question`) flips the action
 to `pending_approval`, emits `input.requested`, sets turn + session to `waiting`, and
-the job returns. Nothing waits. `Xeno::Inputs.approve!/deny!/answer!` stamp
+the job returns. Nothing waits. The two waits, `session.waiting`, the staged turn for
+any queued messages, and a debt for the channel's input request commit in ONE
+transaction; the card is posted after the commit and the debt marked paid. A crash
+before the commit leaves the turn `running` for the stale-claim takeover, which replays
+and parks again; a crash after it leaves the debt, which the reaper pays. A session
+reset while the turn ran is not reopened: the turn settles and cancels instead.
+`Xeno::Inputs.approve!/deny!/answer!` stamp
 `resolved_at/resolved_by` and enqueue the resume — only once no blocker remains
 (resuming with partial tool results is an invalid provider state). Resolution, the
 status flip, and the resume enqueue commit in ONE transaction — on a DB-backed queue
@@ -290,5 +298,6 @@ thread.
 
 `Xeno::Channels` maps `session.channel` to a registered channel object with two
 delivery hooks — `deliver_completion(session, content)` at turn completion and
-`deliver_input_request(session, actions)` at park. Delivery failures log and move on:
-the durable truth is rows, and the event stream replays everything.
+`deliver_input_request(session, actions)` once a park commits. Delivery failures log and
+move on: the durable truth is rows, and the event stream replays everything. A process that
+dies before delivering an input request leaves a debt the reaper pays (see Parking).

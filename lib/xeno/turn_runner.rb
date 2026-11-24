@@ -82,11 +82,9 @@ module Xeno
         :failed
       else
         park_turn(parked.actions)
-        :parked
       end
     rescue RubyLLM::CancelledError
       cancel_turn
-      :cancelled
     rescue Xeno::BudgetExceeded => e
       session.emit("budget.exceeded", {
         turn_id: turn.id, axis: e.axis, used: e.used, limit: e.limit
@@ -568,13 +566,24 @@ module Xeno
 
     # Parking: the pending actions are recorded, the turn waits, and the job ends — no process
     # waits. Input resolution enqueues the resume; queued messages become a staged (deferred) next
-    # turn immediately.
+    # turn immediately. The waits, session.waiting, the staged turn and the debt for the channel's
+    # input request commit together; the request is delivered after the commit. A session closed
+    # while this turn ran does not wait again: the turn cancels instead.
     def park_turn(actions = [])
-      turn.fenced_update!(token, status: "waiting")
-      session.update!(status: "waiting")
-      session.emit("session.waiting", { turn_id: turn.id })
-      session.drain_pending_messages!(definition: definition)
-      Channels.deliver_input_request(session, actions) if actions.any?
+      parked = ActiveRecord::Base.transaction do
+        turn.fenced_update!(token, status: "waiting", heartbeat_at: Time.current)
+        raise ActiveRecord::Rollback unless session.reload(lock: true).active?
+
+        session.update!(status: "waiting")
+        session.emit("session.waiting", { turn_id: turn.id })
+        session.drain_pending_messages!(definition: definition)
+        Channels.owe_input_request!(turn) if actions.any?
+        true
+      end
+      return cancel_turn(reason: "session closed") unless parked
+
+      Channels.deliver_owed_input_request(turn, actions) if actions.any?
+      :parked
     end
 
     def fail_schedule_park
@@ -582,11 +591,12 @@ module Xeno
       fail_turn(Xeno::Error.new("schedule run required human input (approval or question)"))
     end
 
-    def cancel_turn
-      session.settle_unanswered_tool_calls!(turn, reason: "cancelled by user")
+    def cancel_turn(reason: "cancelled by user")
+      session.settle_unanswered_tool_calls!(turn, reason: reason)
       turn.fenced_update!(token, status: "cancelled")
       session.emit("turn.cancelled", { turn_id: turn.id })
       advance_session
+      :cancelled
     end
 
     def fail_turn(error)

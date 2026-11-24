@@ -13,6 +13,8 @@ module Xeno
   # Delivery is a failable nicety: the durable truth lives in the transcript and event rows, so a
   # failed post logs and moves on.
   module Channels
+    INPUT_REQUEST_SCOPE = "input_request"
+
     module_function
 
     def registry
@@ -46,6 +48,37 @@ module Xeno
       for_session(session)&.deliver_input_request(session, actions)
     rescue StandardError => e
       Rails.logger.warn("xeno: channel input-request delivery failed for session #{session.id}: #{e.class}: #{e.message}")
+    end
+
+    # A park owes the session's channel one input-request delivery. The debt is a dedup row,
+    # written in the park's own transaction and marked once delivery has run, so a crash in
+    # between leaves a debt the reaper pays (#redeliver_input_request). Sessions on channels
+    # that deliver nothing owe nothing.
+    def owe_input_request!(turn)
+      return unless for_session(turn.session)
+
+      Dedup.claim(INPUT_REQUEST_SCOPE, input_request_key(turn), metadata: { "delivered" => false })
+    end
+
+    # Delivers the parked turn's request and settles the debt. A failed post logs and still
+    # settles, as all delivery does; only a crash leaves the debt open.
+    def deliver_owed_input_request(turn, actions)
+      deliver_input_request(turn.session, actions) if actions.any?
+      Dedup.existing(INPUT_REQUEST_SCOPE, input_request_key(turn))&.update!(metadata: { "delivered" => true })
+    end
+
+    # Pays an open debt for a turn still parked on it; true when there was one.
+    def redeliver_input_request(turn)
+      debt = Dedup.existing(INPUT_REQUEST_SCOPE, input_request_key(turn))
+      return false unless debt && debt.metadata&.dig("delivered") == false
+
+      deliver_owed_input_request(turn, turn.actions.where(status: "pending_approval").order(:id).to_a)
+      true
+    end
+
+    # One debt per park: resumes only moves while the turn is not waiting.
+    def input_request_key(turn)
+      "#{turn.id}:#{Turn.where(id: turn.id).pick(:resumes)}"
     end
 
     # A per-reply delta sink (post-then-edit streaming) when the session's channel opts in; nil

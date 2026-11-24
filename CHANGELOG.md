@@ -114,6 +114,13 @@ after the API has held still through early-adopter feedback.
 
 ### Fixed
 
+- Parking is one commit. The turn and session waits, `session.waiting`, the turn
+  staged for queued messages and a record that the channel's input request is
+  owed now commit together, so a crash can no longer leave a waiting session
+  without its `session.waiting` event. A process killed before posting the
+  Slack approval card no longer strands the approval: the reaper delivers the
+  card once the park is older than `turn_stale_after`. A turn that parks after
+  its session was reset no longer reopens it.
 - Resetting a session no longer leaves its parked approvals answerable. `reset`
   settles the unanswered calls as denied, the way cancel does, and cancels the
   waiting and queued turns; a later approval or answer is refused with
