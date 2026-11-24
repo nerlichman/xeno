@@ -169,11 +169,17 @@ the session decides, whatever the arguments. An approval lets later calls run wi
 a denial makes the next call ask again. The answers to one park count as one answer, and a
 denial among them wins. A remembered approval never answers a prompt that is already waiting.
 
-Cancellation is cooperative: the persisted `cancelled` flag is polled by RubyLLM's
-checker at loop boundaries — and since the runner does NOT stream, a cancel
-takes effect at the next STEP boundary, which can mean waiting out an in-flight model
-call. A parked turn cancels instantly (its dangling tool calls are settled with
-denial results first, so the session keeps chatting).
+Cancellation is cooperative. Cancelling a running turn sets the chat's persisted
+`cancelled` flag, and the runner reads it before each model call and before each tool
+call it would run or park, so the cancel lands at the next step boundary: a model call
+or tool already in flight finishes, nothing after it starts, calls left without a result
+are settled with denial results, and the turn ends `turn.settled` with outcome
+`cancelled`. RubyLLM also reads the flag inside a model call, at most once a second, so
+a long call can be cut short, ending `model.settled` with outcome `cancelled`. A cancel
+that arrives while the model writes the final answer is too late unless that read cuts
+the call: the turn completes, and the next turn clears the flag when it starts. A parked
+turn cancels instantly (its dangling tool calls are settled with denial results first,
+so the session keeps chatting).
 
 **Steering** is the default for every message (`Session#receive_message!`, the
 messages endpoint, the dev UI, Slack). Every arriving message takes the session row

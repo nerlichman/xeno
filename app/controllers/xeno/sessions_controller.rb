@@ -91,8 +91,8 @@ module Xeno
     end
 
     # POST /v1/sessions/:id/cancel — stop the active turn, session intact. A parked/pending turn
-    # cancels immediately (no process holds it); a running turn is cancelled cooperatively via the
-    # persisted flag the runner's checker polls (takes effect within a chunk or step boundary).
+    # cancels immediately (no process holds it); a running turn is cancelled cooperatively: the
+    # runner reads the persisted flag before its next model call or tool call.
     def cancel
       session = find_owned_session!
       turn = session.turns.where(status: %w[pending running waiting]).order(:sequence).first

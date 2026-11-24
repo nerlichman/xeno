@@ -163,6 +163,7 @@ module Xeno
           break if complete_turn
         else
           previously_unanswered = nil
+          checkpoint_cancel!
           generate_step
         end
       end
@@ -223,6 +224,7 @@ module Xeno
         next if replay_failed_action(action, call)
         next if replay_started_action(action, call)
 
+        checkpoint_cancel!
         case action.status
         when "pending_approval"
           blocking << action # parked before; still unresolved
@@ -713,6 +715,15 @@ module Xeno
     # stale-heartbeat reclaim. Every move so far is checkpointed, so the next worker fast-forwards.
     def checkpoint_shutdown!
       raise Xeno::Interrupted, "worker is shutting down" if stopping?
+    end
+
+    # A running turn is cancelled through the chat's persisted `cancelled` flag, set from another
+    # process. The runner reads it itself before each model call and before each tool call it would
+    # run or park: RubyLLM reads it only at its own checkpoints and at most once a second, so a fast
+    # turn would run to the end. It only reads: clearing would be a write no claim token fences,
+    # and the next claim clears the flag anyway.
+    def checkpoint_cancel!
+      raise RubyLLM::CancelledError if Chat.uncached { Chat.where(id: @chat.id).pick(:cancelled) }
     end
 
     def stopping?

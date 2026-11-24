@@ -245,6 +245,12 @@ after the API has held still through early-adopter feedback.
   deterministically (a failed `turn.settled`) instead of spinning the resolve
   loop at full CPU. The runner detects an iteration that leaves the unanswered
   calls exactly as it found them and raises `Xeno::NoProgress`.
+- Cancelling a running turn takes effect at its next step boundary. The runner
+  now reads the cancel flag before each model call and each tool call; before,
+  it relied on RubyLLM, which reads the flag at most once a second, so a turn
+  whose model calls and tools were quick ran to the end with the cancel
+  ignored. A tool already running finishes first, and calls left without a
+  result are settled as denied.
 
 ## [0.0.2] - 2026-08-13
 

@@ -210,6 +210,32 @@ class HttpChannelTest < ActionDispatch::IntegrationTest
     assert session.chat.reload.cancelled?, "cooperative cancel is the persisted chats.cancelled bit"
   end
 
+  test "cancel on a running turn lands at its next step boundary" do
+    canceller = open_session # a second client, its request served while the turn's model call is out
+    session_id = cancel_status = nil
+    fake = start_fake_llm do |body|
+      if FakeLLM.tool_result?(body)
+        FakeLLM.text("sunny")
+      else
+        canceller.post "/agent/v1/sessions/#{session_id}/cancel", headers: AUTH
+        cancel_status = canceller.response.status
+        FakeLLM.tool_call("get_weather", { city: "Rome" }, id: "call_http_running_cancel")
+      end
+    end
+
+    post "/agent/v1/sessions", params: { message: "weather in Rome?" }, as: :json, headers: AUTH
+    session_id = json["session_id"]
+    perform_enqueued_jobs
+
+    assert_equal 202, cancel_status, "the turn was running when the cancel arrived"
+    session = Xeno::Session.find(session_id)
+    turn = session.turns.sole
+    assert_equal "cancelled", turn.status
+    assert_equal "denied", turn.actions.sole.status, "the call asked for before the cancel never runs"
+    assert_equal 1, fake.requests.size, "no model call after the cancel"
+    assert_equal %w[cancelled], outcomes(session, "turn.settled")
+  end
+
   test "reset disarms a parked approval: a late approve is refused and nothing runs" do
     charge_log = File.join(Dir.mktmpdir, "charges.txt")
     ENV["CHARGE_LOG"] = charge_log
