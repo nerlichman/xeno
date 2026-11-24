@@ -214,7 +214,8 @@ after the API has held still through early-adopter feedback.
   operation check accepts every operation RubyLLM 2.2 records, and the RubyLLM
   tables gain the columns and tables 2.2 reads and writes. Migrate first, then
   restart every worker on the new version at once: a worker still on the old
-  version would send RubyLLM's own tool-call ids to the provider.
+  version would send RubyLLM's own tool-call ids to the provider. The steps, in
+  order: docs/upgrading.md.
 - Tool-call ids are RubyLLM's own ids (UUIDs) for calls made after the upgrade:
   `xeno_actions.tool_call_id`, the `call_id` in the `call.*` and
   `interaction.*` events, the ids in `model.settled`'s `tool_calls`, and

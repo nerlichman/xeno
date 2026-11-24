@@ -263,6 +263,10 @@ xeno runs tools inside your app on purpose:
 - Sessions retire explicitly: `reset` is the only terminal transition. It denies any approval still waiting, so a late click runs nothing.
 - One agent per app.
 
+## Upgrading
+
+To move an app from 0.0.2, follow [docs/upgrading.md](docs/upgrading.md): drain the workers, update the gems, run the new migrations, and rename hooks on old event names.
+
 ## Development
 
 ```bash
