@@ -16,7 +16,7 @@ module Xeno
 
     def self.for(tool_name, arguments, definition: Xeno.definition)
       args = (arguments || {}).with_indifferent_access
-      tool_class = definition.tools[tool_name.to_s]
+      tool_class = definition.tools[tool_name.to_s] || MemorySlot.tool_for(definition, tool_name)
       if tool_class.nil? && connection_tool?(tool_name, definition)
         connection, = Connections.resolve(definition, tool_name)
         return connection_card(tool_name, args, scope_for(tool_name, connection&.approval))

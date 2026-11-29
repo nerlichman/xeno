@@ -18,6 +18,7 @@ module Xeno
     has_many :turns, class_name: "Xeno::Turn", dependent: :destroy
     has_many :events, class_name: "Xeno::Event", dependent: :destroy
     has_many :pending_messages, class_name: "Xeno::PendingMessage", dependent: :destroy
+    after_destroy { Memory.where(scope_key: "session:#{id}").delete_all }
 
     # Opens a session for a first user message: builds the transcript chat per the resolved agent
     # definition, stamps channel + principal, and stages turn 1. The caller enqueues the returned

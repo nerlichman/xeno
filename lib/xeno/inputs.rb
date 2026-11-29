@@ -118,7 +118,7 @@ module Xeno
     end
 
     def approvers_policy(tool_name, definition)
-      tool_class = definition.tools[tool_name.to_s]
+      tool_class = definition.tools[tool_name.to_s] || MemorySlot.tool_for(definition, tool_name)
       return tool_class.approvers if tool_class.respond_to?(:approvers)
       return nil unless definition.respond_to?(:connections) && definition.connections.any?
 

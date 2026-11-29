@@ -56,6 +56,16 @@ module Xeno
         end
       end
 
+      if definition.memories.any?
+        lines << ""
+        lines << "Memory (#{definition.memories.size} — recalled before each model call, read and written with <slot>__remember/forget/search):"
+        width = definition.memories.keys.map(&:length).max
+        definition.memories.each do |slot_name, slot|
+          about = slot.description.to_s.lines.first&.strip
+          lines << "  #{slot_name.ljust(width)}  #{slot.scope}  #{record_count(slot)}#{" — #{about}" if about.present?}"
+        end
+      end
+
       if definition.schedules.any?
         lines << ""
         lines << "Schedules (#{definition.schedules.size}):"
@@ -91,6 +101,14 @@ module Xeno
       end
 
       lines.join("\n")
+    end
+
+    # How many records a slot holds across all its scopes. The table may not exist yet.
+    def record_count(slot)
+      count = Memory.where(slot: slot.name).count
+      "#{count} #{'record'.pluralize(count)}"
+    rescue ActiveRecord::ActiveRecordError
+      "records unavailable (is xeno_memories migrated?)"
     end
 
     def format_options(options)

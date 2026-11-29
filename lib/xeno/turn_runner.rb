@@ -102,12 +102,35 @@ module Xeno
     end
 
     # The built-in tools an agent gets by declaring something: connection_search and
-    # connection_call with connections, load_skill with skills.
+    # connection_call with connections, load_skill with skills, and the tools of each memory slot
+    # this turn can reach.
     def declared_framework_tools
       tools = []
       tools.concat(Connections.framework_tools) if definition.respond_to?(:connections) && definition.connections.any?
       tools << Skills::LoadSkill if definition.respond_to?(:skills) && definition.skills.any?
+      tools.concat(reachable_memories.flat_map { |slot| slot.tools.values })
       tools
+    end
+
+    # The memory slots whose records this turn may read and write: a principal slot needs the
+    # turn to have a principal.
+    def reachable_memories
+      return [] unless definition.respond_to?(:memories)
+
+      definition.memories.values.select { |slot| slot.available?(session, turn.principal) }
+    end
+
+    # Puts the memory records in front of the model for the next call as an in-memory system
+    # message, never a transcript row, so compaction cannot summarize it away and history never
+    # repeats it. Rebuilt before every call, since the model may have written records since.
+    def apply_memory_recall
+      slots = reachable_memories.index_by(&:name)
+      text = MemorySlot.recall(slots, session: session, principal: turn.principal)
+      return if text == @recalled
+
+      @recalled = text
+      @chat.with_instructions(nil, persist: false)
+      @chat.with_instructions(text, append: true, persist: false) if text
     end
 
     # A cancellation flag set before this turn claimed targeted work that no longer exists; clear
@@ -293,7 +316,7 @@ module Xeno
 
         decide(connection.approval, action)
       else
-        tool_class = definition.tools[call.name]
+        tool_class = definition.tools[call.name] || framework_tools[call.name]
         return :run unless tool_class.respond_to?(:approval)
 
         # A tool declaring RubyLLM's requires_approval without a xeno policy gets the gate. An
@@ -543,6 +566,7 @@ module Xeno
 
     def generate_step
       enforce_budgets!
+      apply_memory_recall
       step_index = turn.record_step!(token)
       session.emit("model.started", { turn_id: turn.id, step: step_index })
       usage_before = @chat.ruby_llm_usages.maximum(:id)

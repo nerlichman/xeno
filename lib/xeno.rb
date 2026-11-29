@@ -13,6 +13,7 @@ require "xeno/tool_card"
 require "xeno/connection"
 require "xeno/connections"
 require "xeno/skills"
+require "xeno/memory_slot"
 require "xeno/ask_question"
 require "xeno/approval_context"
 require "xeno/inputs"
@@ -98,6 +99,24 @@ module Xeno
       @captured_connection = nil
       yield
       @captured_connection
+    end
+
+    # The agent/memory/<slot>.rb entry point: declares a memory slot, named by the file. See
+    # Xeno::MemorySlot.
+    #
+    #   Xeno.memory do
+    #     description "Standing preferences about how this person likes to work."
+    #     scope :principal
+    #   end
+    #
+    def memory(&block)
+      @captured_memory = block
+    end
+
+    def capture_memory # :nodoc: loader bookkeeping around `load memory/*.rb`
+      @captured_memory = nil
+      yield
+      @captured_memory
     end
 
     # The agent/hooks/*.rb entry point — observe-only handlers for stream events (any type from the

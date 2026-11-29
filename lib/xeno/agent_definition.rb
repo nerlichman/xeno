@@ -5,7 +5,7 @@ module Xeno
   # anything misplaced or broken. Discovery never raises — a broken agent directory yields a
   # definition whose diagnostics say exactly what is wrong (surfaced by `rake xeno:info`).
   class AgentDefinition
-    SLOT_DIRS = %w[tools skills channels schedules hooks lib connections].freeze
+    SLOT_DIRS = %w[tools skills memory channels schedules hooks lib connections].freeze
     RESERVED_TOOL_NAMES = %w[ask_question connection_search connection_call load_skill].freeze
     TOOL_SLUG = /\A[a-z][a-z0-9_]*\z/
 
@@ -19,7 +19,7 @@ module Xeno
     InstructionContext = Struct.new(:session, :principal, keyword_init: true)
 
     attr_reader :root, :name, :config, :instructions, :dynamic_instructions,
-                :tools, :schedules, :channels, :hooks, :connections, :skills, :diagnostics
+                :tools, :schedules, :channels, :hooks, :connections, :skills, :memories, :diagnostics
 
     # Builds the definition for the app's agent root. `resolver` maps a tool file's camelized
     # basename to its constant; the default asks Zeitwerk (via const_get on Xeno::Tools) and is only
@@ -41,6 +41,7 @@ module Xeno
       @hooks = {}
       @connections = {}
       @skills = {}
+      @memories = {}
       @diagnostics = []
     end
 
@@ -58,6 +59,7 @@ module Xeno
       discover_hooks
       discover_connections
       discover_skills
+      discover_memories
       check_reserved_tool_names
       report_misplaced_files
       self
@@ -68,6 +70,11 @@ module Xeno
     end
 
     def dynamic_instructions? = !@dynamic_instructions.nil?
+
+    # The tools of every memory slot, by their <slot>__<tool> names.
+    def memory_tools
+      memories.values.map(&:tools).reduce({}, :merge)
+    end
 
     # The system prompt for one turn: static markdown first, then the dynamic block's return,
     # resolved fresh at every turn stage with the session and the turn's +principal+. A raising
@@ -335,8 +342,48 @@ module Xeno
       end
     end
 
+    # agent/memory/<slot>.rb — `Xeno.memory do ... end`, named by the file. A slot with problems is
+    # a diagnostic and is left out.
+    def discover_memories
+      dir = root.join("memory")
+      return unless dir.directory?
+
+      dir.glob("*.rb").sort.each do |file|
+        slug = file.basename(".rb").to_s
+
+        unless slug.match?(TOOL_SLUG) && slug.length <= MemorySlot::NAME_LENGTH
+          error "memory/#{file.basename}: invalid slot name #{slug.inspect} " \
+                "(want snake_case, up to #{MemorySlot::NAME_LENGTH} characters: preferences.rb)"
+          next
+        end
+
+        block = begin
+          Xeno.capture_memory { load file.to_s }
+        rescue StandardError, SyntaxError => e
+          error "memory/#{file.basename}: failed to load: #{e.class}: #{e.message}"
+          next
+        end
+
+        unless block
+          error "memory/#{file.basename}: expected it to call Xeno.memory"
+          next
+        end
+
+        slot = begin
+          MemorySlot.new(slug, &block)
+        rescue StandardError => e
+          error "memory/#{file.basename}: #{e.class}: #{e.message}"
+          next
+        end
+
+        slot.problems.each { |problem| error "memory/#{file.basename}: #{problem}" }
+        slot.warnings.each { |warning| warn_diag "memory/#{file.basename}: #{warning}" }
+        memories[slug] = slot if slot.problems.empty?
+      end
+    end
+
     # Qualified names (<connection>__<tool>) must stay unambiguous, and the framework's own tool
-    # names must stay the framework's.
+    # names must stay the framework's. A memory slot's tools are <slot>__<tool> too.
     def check_reserved_tool_names
       tools.each_key do |slug|
         if RESERVED_TOOL_NAMES.include?(slug)
@@ -348,6 +395,20 @@ module Xeno
           if slug.start_with?(prefix)
             error "tools/#{slug}.rb: #{prefix}* is reserved for the #{connection_name} connection's remote tools — rename the file"
           end
+        end
+
+        memories.each_key do |slot_name|
+          prefix = "#{slot_name}#{Connection::SEPARATOR}"
+          if slug.start_with?(prefix)
+            error "tools/#{slug}.rb: #{prefix}* is reserved for the #{slot_name} memory's tools — rename the file"
+          end
+        end
+      end
+
+      memories.each_key do |slot_name|
+        if connections.key?(slot_name)
+          error "memory/#{slot_name}.rb: the name is already a connection's, and both name their tools " \
+                "#{slot_name}#{Connection::SEPARATOR}<tool> — rename one"
         end
       end
     end
