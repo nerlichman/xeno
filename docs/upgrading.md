@@ -62,7 +62,7 @@ bin/rails active_storage:install   # unless the app already has Active Storage's
 bin/rails db:migrate
 ```
 
-The five new migrations:
+The six new migrations:
 
 - `rename_ruby_llm_usage_entries`: the per-attempt usage ledger becomes `ruby_llm_usages`.
 - `add_raw_reasoning_to_xeno_messages`: the provider's own reasoning payload, kept for replay.
@@ -73,6 +73,8 @@ The five new migrations:
   turn runs as. Existing rows get their session's principal, so the session's owner can still
   answer an approval parked before the upgrade.
 - `add_turn_to_xeno_pending_messages`: ties a message that joined a running turn to that turn.
+- `create_xeno_memories`: the table behind memory slots. Nothing reads it until an agent declares
+  a slot in `agent/memory/`.
 
 RubyLLM 2.2 loads message attachments with every transcript, so an app that loads Active Storage
 needs its tables, even if no message has a file. An app created with `--skip-active-storage`

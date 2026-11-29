@@ -329,9 +329,36 @@ because it is just a column (`xeno_sessions.state`). It never crosses sessions a
 `reset` clears it.
 
 **This is working state for one conversation, not long-term memory.** Anything
-that should outlive the session (user preferences, learned facts) belongs in your
-own models; a tool can read and write those directly. [authoring.md](authoring.md#memory)
-shows a model and two tools for it.
+that should outlive the session (user preferences, learned facts) belongs in a
+memory slot (see Memory below) or in your own models.
+
+## Memory
+
+A memory slot (`agent/memory/<slot>.rb`, see [authoring.md](authoring.md#memory)) keeps
+records in `xeno_memories`, one row per slot, scope key and record key. The scope key is
+`session:<id>`, `agent`, or `principal:` and a digest of the principal with Slack's `channel_id`
+left out, so a person is the same person in every channel. Saving under a key that exists
+replaces the content; there is no version history.
+
+**Recall.** Before every model call the runner builds the text of the records for the turn's
+scope and gives it to the model as a system message that exists only in memory: it is not a
+`xeno_messages` row. Compaction and the event stream therefore never see it, and the transcript
+never holds it twice. Slot by slot the text lists the newest records first, up to the slot's
+`recall_limit` bytes, and says how many were left out. Nothing is added when a slot has no
+records, and the message is rebuilt only when its text changed, so a record saved in step one
+shows from step two. With Anthropic models, RubyLLM sends it in the `system` parameter after the
+instructions, so a change to a record changes that part of the request.
+
+**Tools.** `<slot>__remember`, `<slot>__forget` and `<slot>__search` are built-in tools like
+`load_skill`: an action row, `call.started` before the body runs, at most once, `call.settled`
+after it, and the result cut at `config.max_tool_result_bytes`. A write that was cut off by a
+crash reads as `interrupted` on replay and is never repeated. A slot's `approval` and `approvers`
+apply to remember and forget under their qualified names, and the approval card names the key.
+
+**Principals.** The scope key and the tools use the principal of the turn, set when the turn is
+staged. A message from someone other than the turn's requester never joins the turn: it becomes
+a turn of its own, under its sender, so it reads and writes that sender's records. A turn
+without a principal gets no tools and no recall from a `:principal` slot.
 
 ## Instructions
 

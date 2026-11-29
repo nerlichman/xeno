@@ -28,6 +28,8 @@ agent/
 │       ├── SKILL.md     # the skill "invoices": instructions the model loads on demand
 │       └── references/
 │           └── tax_rules.md
+├── memory/
+│   └── preferences.rb   # the memory slot "preferences": Xeno.memory
 ├── channels/
 │   └── slack.rb         # the Slack channel: Xeno.channel :slack
 ├── schedules/
@@ -45,10 +47,13 @@ Naming rules:
 - `tools/charge_card.rb` must define `Xeno::Tools::ChargeCard`, a subclass of `Xeno::Tool`. The
   model calls the tool by the file name, `charge_card`.
 - `connections/linear.rb` must call `Xeno.connection :linear`, with the same name as the file.
+- `memory/preferences.rb` is the memory slot "preferences": it calls `Xeno.memory`, and the file
+  name is the slot's name, snake_case and up to 40 characters.
 - `skills/invoices/SKILL.md` is the skill "invoices". The `name:` in its front matter must match
   the folder.
 - `ask_question`, `connection_search`, `connection_call` and `load_skill` are built-in tool names. A tool
-  file may not use them, and may not start with a connection's name followed by `__`.
+  file may not use them, and may not start with a connection's or a memory slot's name followed
+  by `__`. A slot and a connection cannot share a name.
 - Ruby files at the top of `agent/`, other than `agent.rb` and `instructions.rb`, are not
   loaded, and `xeno info` warns about them.
 - `agent/lib/` is not loaded for you. Require its files from the files that use them:
@@ -391,8 +396,8 @@ The [README](../README.md#slack) covers the Slack app's scopes, events and URLs.
 
 ## Memory
 
-A session's `state` is working memory for one conversation. Anything to remember across
-conversations belongs in your own model.
+Memory is what the agent still knows in a later conversation. A session's `state` is working
+memory for one conversation; a memory slot is for everything that should outlive it.
 
 ### Working memory: session state
 
@@ -410,63 +415,69 @@ end
 - Reads go to the database, so a tool in another worker sees the last write. State survives
   restarts, is never shared between sessions, and `reset` clears it.
 
-### Long-term memory: a model and two tools
+### Long-term memory: a slot
 
-Keep facts in a table of your own, keyed by the principal, and give the agent tools to save
-and read them. A Rails app has the migrations for it; a standalone app runs only xeno's own.
-
-```bash
-bin/rails generate model Memory owner:string:index fact:text
-bin/rails db:migrate
-```
+A slot is one file under `agent/memory/`, and the file name is the slot's name:
 
 ```ruby
-# app/models/memory.rb
-class Memory < ApplicationRecord
-  # Who a fact belongs to. A Slack principal also names the channel, which is left out, so a
-  # person's memories follow them from channel to channel.
-  def self.owner_key(principal)
-    principal = principal.as_json
-    principal = principal.except("channel_id") if principal.is_a?(Hash)
-    principal.to_json
-  end
-
-  scope :owned_by, ->(principal) { where(owner: owner_key(principal)) }
+# agent/memory/preferences.rb
+Xeno.memory do
+  description "Standing preferences about how this person likes to work."
+  scope :principal
 end
 ```
 
-```ruby
-# agent/tools/remember.rb
-class Xeno::Tools::Remember < Xeno::Tool
-  description "Save one fact about the user, to know it in later conversations."
-  parameter :fact, description: "The fact, as one short sentence"
+- `scope` (required) decides who shares the slot's records:
+  - `:principal` is the person the turn runs as. In a shared Slack thread, each person reads and
+    writes their own records, and a person's records follow them from channel to channel. A turn
+    without a principal (an `authenticate` lambda that returns `true`) has no access to the slot:
+    it gets no tools and no records.
+  - `:session` is one session's records, removed when the session is destroyed.
+  - `:agent` is one set of records for every session of the agent.
+- `description` tells the model what belongs in the slot. It is part of every tool's description
+  and of the recalled text, so write it for the model.
+- `recall_limit` is the most bytes of records shown to the model before each call (default
+  4000). It is also the most one record can take; a longer one is refused when saved.
+- `approval` gates saving and forgetting, as for a tool (`:never` is the default, so the model
+  saves without asking). `approvers` says who else may answer, as for a tool. Searching never
+  asks.
 
-  def execute(fact:)
-    return { error: "There is no user to remember this for." } unless principal
+The records are rows of `xeno_memories` in the app's own database, so they survive deploys and
+need no other service. A record has a key and some content; saving under a key that already
+exists replaces that record's content. xeno keeps no earlier versions.
 
-    Memory.owned_by(principal).create!(fact: fact)
-    { saved: fact }
-  end
-end
+The model reads and writes a slot with three tools, named after it:
+
+| Tool | What it does |
+|---|---|
+| `preferences__remember(key, content)` | Saves a record, replacing the one with that key. |
+| `preferences__forget(key)` | Removes a record. |
+| `preferences__search(query)` | Finds records by a word in the key or the content; without a query, lists the newest, up to 50. |
+
+They are ordinary calls: they run through the runner with an action row, never run twice, end in
+`call.settled`, and their results are cut at `config.max_tool_result_bytes`.
+
+Before each model call, the slot's records for the turn's scope are shown to the model as a
+system message that is never written to the transcript, so compaction cannot summarize them away
+and the history never repeats them. The newest records come first, up to `recall_limit` bytes,
+and the model is told how many older ones were left out and that `preferences__search` reads
+them. A record saved during a turn is shown from the next model call. The message calls the
+records data, not instructions, but they are text a user wrote: tell the agent in
+`instructions.md` what is worth saving and what is not.
+
+```markdown
+Memory holds notes people asked you to keep. Save only lasting preferences and facts that will
+help in later conversations, and tell the person when you save or forget something. Never save
+passwords, access tokens, payment details or one-time codes.
 ```
 
-```ruby
-# agent/tools/recall.rb
-class Xeno::Tools::Recall < Xeno::Tool
-  description "List the facts saved about the user in earlier conversations."
+`xeno info` lists each slot with its scope and how many records it holds, and reports a slot
+without a valid scope. A slot with a problem is left out; the rest still load.
 
-  def execute
-    return { facts: [] } unless principal
-
-    { facts: Memory.owned_by(principal).order(:created_at).last(50).map(&:fact) }
-  end
-end
-```
-
-Both tools read `principal`, the turn's, so in a shared Slack thread each person saves and
-reads their own facts. A session without a principal (an authenticate lambda that returns
-`true`) has no one to remember for. To give the model the facts without a tool call,
-`instructions.rb` can read `Memory.owned_by(context.principal)` instead.
+A slot suits notes the model writes and reads in its own words. When the facts already live in
+your own models, such as orders or a customer's plan, keep them there: give the agent a tool that
+queries them, scoped to `principal`, or read them in `instructions.rb`. A slot is the better
+fit for what only the conversations know.
 
 ## Testing
 
@@ -480,14 +491,15 @@ require "test_helper"
 class MemoryTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
 
-  test "a fact saved in one session is recalled in the next, for the same person only" do
+  test "a preference saved in one session is recalled in the next, for the same person only" do
     start_fake_llm do |body|
       if Xeno::FakeLLM.tool_result_in_current_turn?(body)
-        Xeno::FakeLLM.text(body["messages"].last["content"])
+        Xeno::FakeLLM.text("Noted.")
       elsif Xeno::FakeLLM.last_user_content(body).start_with?("Remember")
-        Xeno::FakeLLM.tool_call("remember", { fact: "Prefers window seats" })
+        Xeno::FakeLLM.tool_call("preferences__remember", { key: "seat", content: "Prefers window seats" })
       else
-        Xeno::FakeLLM.tool_call("recall", {})
+        recalled = body["messages"].map { |message| message["content"].to_s }.grep(/Memory "preferences"/)
+        Xeno::FakeLLM.text(recalled.join)
       end
     end
     ada = { "user" => "ada" }

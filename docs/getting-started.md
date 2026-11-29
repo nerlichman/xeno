@@ -29,7 +29,9 @@ my-agent/
 │   ├── agent.rb        # the model and its provider key
 │   ├── instructions.md # the system prompt
 │   ├── tools/          # one tool per file
-│   └── connections/    # remote MCP servers; connection.rb.example shows one
+│   ├── connections/    # remote MCP servers; connection.rb.example shows one
+│   ├── skills/         # instructions loaded on demand; SKILL.md.example shows one
+│   └── memory/         # what the agent remembers; memory.rb.example shows one
 ├── AGENTS.md           # points coding agents at the gem's docs (CLAUDE.md includes it)
 ├── CLAUDE.md
 ├── Gemfile
@@ -178,8 +180,9 @@ The generator:
 - mounts the engine at `/agent` in `config/routes.rb`;
 - copies xeno's migrations, and Active Storage's when the app loads Active Storage, since
   RubyLLM keeps message attachments there;
-- creates `agent/` with `agent.rb`, `instructions.md`, `tools/` and
-  `connections/connection.rb.example`.
+- creates `agent/` with `agent.rb`, `instructions.md`, `tools/`,
+  `connections/connection.rb.example`, `skills/SKILL.md.example` and
+  `memory/memory.rb.example`.
 
 ### 2. Give it a model
 

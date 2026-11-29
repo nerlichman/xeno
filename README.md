@@ -22,6 +22,8 @@ agent/
 ├── skills/
 │   └── invoices/
 │       └── SKILL.md    # instructions the model loads on demand
+├── memory/
+│   └── preferences.rb  # a memory slot: records kept across conversations
 ├── channels/
 │   └── slack.rb        # Slack; HTTP is built in
 ├── hooks/

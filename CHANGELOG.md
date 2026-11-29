@@ -9,6 +9,21 @@ what changed.
 
 ### Added
 
+- Memory: `agent/memory/<slot>.rb` declares a memory slot, named by the file, with a `scope`
+  (`:session`, `:principal` or `:agent`), an optional `description` and `recall_limit`, and an
+  `approval` policy for saving and forgetting. Records are rows of a new `xeno_memories` table in
+  the app's own database; saving under an existing key replaces the record. Before each model
+  call the records for the turn's scope are shown to the model outside the transcript, so
+  compaction never drops them, up to `recall_limit` bytes with the newest first and a note of
+  how many were left out. The model reads and writes a slot with `<slot>__remember`,
+  `<slot>__forget` and `<slot>__search`, which run through the runner like any call. A
+  `:principal` slot only reads and writes the records of the principal the turn runs as, and a
+  turn without one has no access to it. `xeno info` lists slots with their scope and record
+  counts and reports an invalid slot file. `xeno new` and the install generator add
+  `agent/memory/memory.rb.example`. New migration `create_xeno_memories`: mounted apps run
+  `bin/rails xeno:install:migrations` and `db:migrate`. A tool file may not start with a slot's
+  name followed by `__`, and a slot may not share a name with a connection. Guide:
+  docs/authoring.md.
 - Skills: `agent/skills/<name>/SKILL.md` in the open Agent Skills format, with `name` and
   `description` in the front matter and the instructions as the body. The system prompt lists each
   skill's name and description; the model loads one with the built-in `load_skill` tool, and can
