@@ -259,7 +259,7 @@ A principal is whoever a message comes from, as a JSON object:
 - over HTTP, what your `config.authenticate` lambda returns, for example
   `{ "user_id" => 42, "account_id" => 7 }`;
 - on Slack, `{ "type" => "slack", "user_id" => "U…", "team_id" => "T…", "channel_id" => "C…" }`;
-- in the dev UI, `{ "user" => "dev-ui" }`;
+- in the dev UI, and for the dev API when `config.authenticate` is not set, `{ "user" => "dev" }`;
 - for a schedule, `{ "type" => "app", "schedule" => "weekly_recap" }`.
 
 A session belongs to the principal that opened it. Every HTTP endpoint for the session answers

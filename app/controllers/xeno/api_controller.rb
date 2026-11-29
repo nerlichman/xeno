@@ -27,8 +27,8 @@ module Xeno
       render json: { error: error.message }, status: :gone
     end
 
-    # The development fallback principal (no auth lambda configured). It matches every session — in
-    # development only — so the dev UI and localhost curl stay usable.
+    # The development fallback principal (no auth lambda configured), and the one the dev UI acts as.
+    # It matches every session — in development only — so the dev UI and localhost curl stay usable.
     DEV_PRINCIPAL = { "user" => "dev" }.freeze
 
     private

@@ -4,6 +4,9 @@ module Xeno
   # The mounted dev chat UI: chat with the agent, watch the event stream live (over xeno's own SSE
   # endpoint), and approve/deny/answer parked work. Development only.
   class DevUiController < ApplicationController # :nodoc:
+    # The dev UI acts as the same principal as the dev API's fallback, { "user" => "dev" }.
+    DEV_PRINCIPAL = ApiController::DEV_PRINCIPAL
+
     before_action :ensure_development
 
     rescue_from Xeno::ResponderRefused do |error|
@@ -26,7 +29,7 @@ module Xeno
       session_record = Session.start!(
         message: message_with_files,
         channel: "dev",
-        principal: { "user" => "dev-ui" }
+        principal: DEV_PRINCIPAL
       )
       redirect_to dev_session_path(session_record)
     end
@@ -46,7 +49,7 @@ module Xeno
       session_record = Session.find(params[:id])
       content = message_with_files
       steer = ActiveModel::Type::Boolean.new.cast(params[:steer]) != false
-      session_record.receive_message!(content, principal: { "user" => "dev-ui" }, steer: steer)
+      session_record.receive_message!(content, principal: DEV_PRINCIPAL, steer: steer)
       redirect_to dev_session_path(session_record)
     end
 
@@ -64,7 +67,7 @@ module Xeno
                      .where(xeno_turns: { session_id: session_record.id })
                      .find(params.require(:action_id))
 
-      principal = { "user" => "dev-ui" }
+      principal = DEV_PRINCIPAL
       case params[:decision]
       when "approve" then Inputs.approve!(action, principal: principal)
       when "deny" then Inputs.deny!(action, reason: params[:reason], principal: principal)

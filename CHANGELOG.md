@@ -147,6 +147,11 @@ what changed.
 
 ### Changed
 
+- The dev UI now acts as `{ "user" => "dev" }`, the principal the dev API uses when
+  `config.authenticate` is not set. It was `{ "user" => "dev-ui" }`, so an app that maps
+  principals to people had to know two names. Sessions started in the dev UI before this change
+  keep the old principal.
+
 - `approvers` now replaces the default responder rule instead of adding to it. Without
   `approvers`, only the requester may answer an approval, as before. With it, the policy alone
   decides, so the requester can answer only if the policy allows them, and a policy that

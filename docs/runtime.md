@@ -451,7 +451,7 @@ Authentication (the configured lambda) answers "who is this"; **ownership** answ
   Questions take any answer.
 - Development with no lambda configured uses a fallback dev principal that matches
   everything (development only, and only via the fallback; a configured lambda is
-  always enforced).
+  always enforced). It is `{ "user" => "dev" }`, and the dev UI acts as the same principal.
 
 Continuation tokens are compared timing-safely. Client-supplied tokens on create are
 restricted to the reserved `http:` namespace: channel namespaces (`slack:…`) are

@@ -160,6 +160,6 @@ class TurnPrincipalDoorsTest < ActionDispatch::IntegrationTest
     session = Xeno::Session.order(:id).last
 
     perform_enqueued_jobs { post "/agent/dev/sessions/#{session.id}/messages", params: { message: "again" } }
-    assert_equal [ { "user" => "dev-ui" } ] * 2, session.turns.order(:sequence).map(&:principal)
+    assert_equal [ { "user" => "dev" } ] * 2, session.turns.order(:sequence).map(&:principal)
   end
 end

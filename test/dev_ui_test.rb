@@ -86,7 +86,7 @@ class DevUiTest < ActionDispatch::IntegrationTest
 
     perform_enqueued_jobs { post "/agent/dev/sessions/#{session.id}/messages", params: { message: "Approve" } }
     approved = session.turns.sole.actions.order(:id).first
-    assert_equal [ "completed", { "user" => "dev-ui" } ], [ approved.status, approved.resolved_by ]
+    assert_equal [ "completed", { "user" => "dev" } ], [ approved.status, approved.resolved_by ]
     assert_equal "after: charge me please", session.chat.messages_association.order(:id).last.content
 
     perform_enqueued_jobs { post "/agent/dev/sessions/#{session.id}/messages", params: { message: "charge again" } }
