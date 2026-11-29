@@ -458,12 +458,14 @@ They are ordinary calls: they run through the runner with an action row, never r
 `call.settled`, and their results are cut at `config.max_tool_result_bytes`.
 
 Before each model call, the slot's records for the turn's scope are shown to the model as a
-system message that is never written to the transcript, so compaction cannot summarize them away
-and the history never repeats them. The newest records come first, up to `recall_limit` bytes,
-and the model is told how many older ones were left out and that `preferences__search` reads
-them. A record saved during a turn is shown from the next model call. The message calls the
-records data, not instructions, but they are text a user wrote: tell the agent in
-`instructions.md` what is worth saving and what is not.
+user message, labelled as recalled data, just before the latest user message. It is never written
+to the transcript, so compaction cannot summarize the records away and the history never repeats
+them, and it is not part of the system prompt, so a record cannot speak with the prompt's
+authority and a change to a record leaves the prompt's cache alone. The newest records come
+first, up to `recall_limit` bytes, and the model is told how many older ones were left out and
+that `preferences__search` reads them. A record saved during a turn is shown from the next model
+call. The records are text a user wrote: tell the agent in `instructions.md` what is worth saving
+and what is not.
 
 ```markdown
 Memory holds notes people asked you to keep. Save only lasting preferences and facts that will
@@ -498,7 +500,7 @@ class MemoryTest < ActiveSupport::TestCase
       elsif Xeno::FakeLLM.last_user_content(body).start_with?("Remember")
         Xeno::FakeLLM.tool_call("preferences__remember", { key: "seat", content: "Prefers window seats" })
       else
-        recalled = body["messages"].map { |message| message["content"].to_s }.grep(/Memory "preferences"/)
+        recalled = body["messages"].map { |message| message["content"].to_s }.grep(/Recalled memory "preferences"/)
         Xeno::FakeLLM.text(recalled.join)
       end
     end

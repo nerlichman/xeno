@@ -13,7 +13,7 @@ what changed.
   (`:session`, `:principal` or `:agent`), an optional `description` and `recall_limit`, and an
   `approval` policy for saving and forgetting. Records are rows of a new `xeno_memories` table in
   the app's own database; saving under an existing key replaces the record. Before each model
-  call the records for the turn's scope are shown to the model outside the transcript, so
+  call the records for the turn's scope are shown to the model as a user message outside the transcript, so
   compaction never drops them, up to `recall_limit` bytes with the newest first and a note of
   how many were left out. The model reads and writes a slot with `<slot>__remember`,
   `<slot>__forget` and `<slot>__search`, which run through the runner like any call. A

@@ -120,17 +120,23 @@ module Xeno
       definition.memories.values.select { |slot| slot.available?(session, turn.principal) }
     end
 
-    # Puts the memory records in front of the model for the next call as an in-memory system
-    # message, never a transcript row, so compaction cannot summarize it away and history never
-    # repeats it. Rebuilt before every call, since the model may have written records since.
-    def apply_memory_recall
-      slots = reachable_memories.index_by(&:name)
-      text = MemorySlot.recall(slots, session: session, principal: turn.principal)
-      return if text == @recalled
+    # Runs the model call with the memory records in front of it as a user message that exists
+    # only for the call, placed before the latest user message. It is never a transcript row, so
+    # compaction cannot summarize it and history never repeats it, and everything before it, the
+    # system prompt and the earlier history, is the same bytes whatever the records say. Built
+    # again for every call, since the model may have written records since.
+    def with_memory_recall
+      text = MemorySlot.recall(reachable_memories.index_by(&:name), session: session, principal: turn.principal)
+      return yield unless text
 
-      @recalled = text
-      @chat.with_instructions(nil, persist: false)
-      @chat.with_instructions(text, append: true, persist: false) if text
+      messages = @chat.to_llm.messages
+      recall = RubyLLM::Message.new(role: :user, content: text)
+      messages.insert(messages.rindex { |message| message.role == :user } || messages.size, recall)
+      begin
+        yield
+      ensure
+        messages.delete_if { |message| message.equal?(recall) }
+      end
     end
 
     # A cancellation flag set before this turn claimed targeted work that no longer exists; clear
@@ -566,7 +572,6 @@ module Xeno
 
     def generate_step
       enforce_budgets!
-      apply_memory_recall
       step_index = turn.record_step!(token)
       session.emit("model.started", { turn_id: turn.id, step: step_index })
       usage_before = @chat.ruby_llm_usages.maximum(:id)
@@ -577,10 +582,12 @@ module Xeno
       response = begin
         ActiveSupport::Notifications.instrument("xeno.step", turn_id: turn.id, step: step_index) do
           with_heartbeat do
-            if streamer
-              @chat.generate { |chunk| streamer.push(chunk) }
-            else
-              @chat.generate
+            with_memory_recall do
+              if streamer
+                @chat.generate { |chunk| streamer.push(chunk) }
+              else
+                @chat.generate
+              end
             end
           end
         end

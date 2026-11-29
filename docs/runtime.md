@@ -341,13 +341,17 @@ left out, so a person is the same person in every channel. Saving under a key th
 replaces the content; there is no version history.
 
 **Recall.** Before every model call the runner builds the text of the records for the turn's
-scope and gives it to the model as a system message that exists only in memory: it is not a
-`xeno_messages` row. Compaction and the event stream therefore never see it, and the transcript
-never holds it twice. Slot by slot the text lists the newest records first, up to the slot's
-`recall_limit` bytes, and says how many were left out. Nothing is added when a slot has no
-records, and the message is rebuilt only when its text changed, so a record saved in step one
-shows from step two. With Anthropic models, RubyLLM sends it in the `system` parameter after the
-instructions, so a change to a record changes that part of the request.
+scope and adds it to the request as a user message, labelled as recalled data and placed just
+before the latest user message. It exists only for that call: it is not a `xeno_messages` row,
+so compaction and the event stream never see it and the transcript never holds it. It is a user
+message, not part of the system prompt, because records are text people wrote and must not carry
+the prompt's authority. The system prompt and everything before the recall are the same bytes
+whatever the records say, so a provider's prompt cache holds up when a record changes. Slot by
+slot the text lists the newest records first, up to the slot's `recall_limit` bytes, and says how
+many were left out. Nothing is added when a slot has no records. The text is built again for
+every call, so a record saved in step one shows from step two. The recall sits next to the user
+message it precedes, so it is a second consecutive user message; RubyLLM sends such messages
+as they are, and the provider APIs accept consecutive user turns.
 
 **Tools.** `<slot>__remember`, `<slot>__forget` and `<slot>__search` are built-in tools like
 `load_skill`: an action row, `call.started` before the body runs, at most once, `call.settled`
