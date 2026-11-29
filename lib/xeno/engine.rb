@@ -20,6 +20,7 @@ module Xeno
         end
         # Rails watches only .rb files under an autoload dir, so name instructions.md itself.
         app.config.watchable_files << agent_root.join("instructions.md").to_s
+        app.config.watchable_dirs[agent_root.join("skills").to_s] = %w[md]
       end
     end
 

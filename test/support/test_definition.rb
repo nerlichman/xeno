@@ -7,7 +7,7 @@ class TestDefinition
 
   def initialize(tools: {}, instructions: "You are a test agent.", model: "fake-model",
                  model_options: { provider: :ollama, assume_model_exists: true },
-                 dynamic_instructions: nil, hooks: {}, connections: {})
+                 dynamic_instructions: nil, hooks: {}, connections: {}, skills: {})
     @config = Xeno::AgentConfig.new
     @config.model(model, **model_options)
     @tools = tools
@@ -15,11 +15,12 @@ class TestDefinition
     @dynamic_instructions = dynamic_instructions
     @hooks = hooks
     @connections = connections
+    @skills = skills
     @name = "test"
     @diagnostics = []
   end
 
-  attr_reader :hooks, :connections
+  attr_reader :hooks, :connections, :skills
 
   def tool_classes = tools.values
   def errors? = false
@@ -31,6 +32,7 @@ class TestDefinition
       context = Xeno::AgentDefinition::InstructionContext.new(session: session, principal: principal)
       parts << @dynamic_instructions.call(context).to_s
     end
+    parts << Xeno::Skills.listing(@skills)
     parts.compact.map(&:strip).reject(&:empty?).join("\n\n").presence
   end
 end

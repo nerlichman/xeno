@@ -98,16 +98,16 @@ module Xeno
     # re-applies them from the definition before the first to_llm build (which with_tools triggers).
     def prepare_chat
       @chat.apply_runtime_options!(definition.config.model_options)
-      @chat.with_tools(Xeno::AskQuestion, *definition.tool_classes, *connection_tools)
+      @chat.with_tools(Xeno::AskQuestion, *definition.tool_classes, *framework_tools.values)
     end
 
-    # connection_search/connection_call join the toolset only when the agent declares connections.
-    def connection_tools
-      if definition.respond_to?(:connections) && definition.connections.any?
-        Connections.framework_tools
-      else
-        []
-      end
+    # The built-in tools an agent gets by declaring something: connection_search and
+    # connection_call with connections, load_skill with skills.
+    def declared_framework_tools
+      tools = []
+      tools.concat(Connections.framework_tools) if definition.respond_to?(:connections) && definition.connections.any?
+      tools << Skills::LoadSkill if definition.respond_to?(:skills) && definition.skills.any?
+      tools
     end
 
     # A cancellation flag set before this turn claimed targeted work that no longer exists; clear
@@ -458,7 +458,7 @@ module Xeno
     end
 
     def framework_tools
-      @framework_tools ||= connection_tools.index_by(&:tool_name)
+      @framework_tools ||= declared_framework_tools.index_by(&:tool_name)
     end
 
     # A failed action is a checkpoint too: the recorded error result is injected on replay — the

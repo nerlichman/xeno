@@ -31,6 +31,7 @@ module Xeno
         template "instructions.md", "agent/instructions.md"
         create_file "agent/tools/.keep", ""
         copy_file "connection.rb.example", "agent/connections/connection.rb.example"
+        copy_file "SKILL.md.example", "agent/skills/SKILL.md.example"
       end
 
       def show_next_steps

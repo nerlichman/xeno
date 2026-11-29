@@ -75,6 +75,12 @@ when "new"
     File.join(root, "agent", "connections", "connection.rb.example")
   )
 
+  FileUtils.mkdir_p(File.join(root, "agent", "skills"))
+  FileUtils.cp(
+    File.expand_path("../lib/generators/xeno/install/templates/SKILL.md.example", __dir__),
+    File.join(root, "agent", "skills", "SKILL.md.example")
+  )
+
   File.write(File.join(root, "AGENTS.md"), <<~AGENTS)
     # xeno agent app
 
@@ -82,7 +88,7 @@ when "new"
 
         bundle show xeno    # then read docs/authoring.md there
 
-    docs/authoring.md covers every file under `agent/`: tools, approvals, connections, schedules, hooks, memory and tests. docs/runtime.md has the runtime's rules, and README.md the overview.
+    docs/authoring.md covers every file under `agent/`: tools, approvals, connections, skills, schedules, hooks, memory and tests. docs/runtime.md has the runtime's rules, and README.md the overview.
 
     Everything you author lives in `agent/`:
 
@@ -102,6 +108,7 @@ when "new"
     - `agent/instructions.md`: the always-on system prompt.
     - `agent/agent.rb`: model choice and provider keys (loaded from .env).
     - `agent/connections/`: remote MCP servers the agent can reach (one file per connection; see the .example there and docs/connections.md in the gem).
+    - `agent/skills/`: instructions the model loads on demand, one `<name>/SKILL.md` folder each (see the .example there and docs/authoring.md in the gem).
 
     xeno requires RubyLLM 2.2 (`ruby_llm >= 2.2.3, < 2.3`) and brings it in itself: do not add a different `ruby_llm` version to the Gemfile.
 
@@ -114,7 +121,7 @@ when "new"
 
   puts <<~DONE
     created #{name}/
-      agent/            your agent: agent.rb, instructions.md, tools/, connections/
+      agent/            your agent: agent.rb, instructions.md, tools/, connections/, skills/
       AGENTS.md         points coding agents at the gem's docs (CLAUDE.md includes it)
       Gemfile
       config.ru

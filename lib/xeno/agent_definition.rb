@@ -6,7 +6,7 @@ module Xeno
   # definition whose diagnostics say exactly what is wrong (surfaced by `rake xeno:info`).
   class AgentDefinition
     SLOT_DIRS = %w[tools skills channels schedules hooks lib connections].freeze
-    RESERVED_TOOL_NAMES = %w[ask_question connection_search connection_call].freeze
+    RESERVED_TOOL_NAMES = %w[ask_question connection_search connection_call load_skill].freeze
     TOOL_SLUG = /\A[a-z][a-z0-9_]*\z/
 
     Diagnostic = Struct.new(:level, :message) do
@@ -19,7 +19,7 @@ module Xeno
     InstructionContext = Struct.new(:session, :principal, keyword_init: true)
 
     attr_reader :root, :name, :config, :instructions, :dynamic_instructions,
-                :tools, :schedules, :channels, :hooks, :connections, :diagnostics
+                :tools, :schedules, :channels, :hooks, :connections, :skills, :diagnostics
 
     # Builds the definition for the app's agent root. `resolver` maps a tool file's camelized
     # basename to its constant; the default asks Zeitwerk (via const_get on Xeno::Tools) and is only
@@ -40,6 +40,7 @@ module Xeno
       @channels = {}
       @hooks = {}
       @connections = {}
+      @skills = {}
       @diagnostics = []
     end
 
@@ -56,6 +57,7 @@ module Xeno
       discover_channels
       discover_hooks
       discover_connections
+      discover_skills
       check_reserved_tool_names
       report_misplaced_files
       self
@@ -83,6 +85,7 @@ module Xeno
           )
         end
       end
+      parts << Skills.listing(skills)
       combined = parts.compact.map(&:strip).reject(&:empty?).join("\n\n")
       combined.empty? ? nil : combined
     end
@@ -305,6 +308,30 @@ module Xeno
         next if connection.problems.any?
 
         connections[slug] = connection
+      end
+    end
+
+    # agent/skills/<name>/SKILL.md — RubyLLM validates each skill (front matter, a description, a
+    # name matching its folder). A skill with problems is a diagnostic and is left out.
+    def discover_skills
+      dir = root.join("skills")
+      return unless dir.directory?
+
+      dir.children.sort.each do |entry|
+        slug = entry.basename.to_s
+        next if slug.start_with?(".") || slug.end_with?(".example")
+
+        unless entry.directory?
+          warn_diag "skills/#{slug}: not a skill folder (want skills/<name>/SKILL.md)"
+          next
+        end
+
+        skill = Skills.read(entry)
+        if skill.is_a?(String)
+          error "skills/#{slug}: #{skill}"
+        else
+          skills[skill.name] = skill
+        end
       end
     end
 

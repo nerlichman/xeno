@@ -47,6 +47,15 @@ module Xeno
         end
       end
 
+      if definition.skills.any?
+        lines << ""
+        lines << "Skills (#{definition.skills.size} — loaded on demand with load_skill):"
+        width = definition.skills.keys.map(&:length).max
+        definition.skills.each do |skill_name, skill|
+          lines << "  #{skill_name.ljust(width)}  — #{skill.description.lines.first.strip}"
+        end
+      end
+
       if definition.schedules.any?
         lines << ""
         lines << "Schedules (#{definition.schedules.size}):"

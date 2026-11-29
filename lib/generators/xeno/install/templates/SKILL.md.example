@@ -1,0 +1,14 @@
+---
+name: example
+description: Says what the skill does and when to use it, in the words a request would use. The model reads this line on every turn and loads the rest only when a task matches.
+---
+
+# To activate
+
+Create `agent/skills/<name>/SKILL.md` from this file. The folder name and `name:` above must be
+the same: lowercase letters, digits and single hyphens. Full guide: docs/authoring.md in the xeno
+gem (`bundle show xeno`).
+
+Write the steps the model should follow here. Put longer material in files beside this one, such
+as `references/checklist.md`, and tell the model to load them by path when it needs them.
+Skills are instructions and files only; xeno never runs a script in a skill's folder.

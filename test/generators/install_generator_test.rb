@@ -23,5 +23,6 @@ class InstallGeneratorTest < Rails::Generators::TestCase
     assert_file "agent/agent.rb", /Xeno\.agent do/
     assert_file "agent/instructions.md", /always-on system prompt/
     assert_file "agent/tools/.keep"
+    assert_file "agent/skills/SKILL.md.example", /^name: example/
   end
 end
