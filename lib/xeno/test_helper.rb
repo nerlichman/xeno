@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "xeno/test_helper/fake_llm"
+require "xeno/test_helper/fake_slack"
 
 module Xeno
   # Test support for apps built on xeno: a scripted fake model and assertions for the

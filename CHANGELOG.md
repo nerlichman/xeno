@@ -9,6 +9,10 @@ what changed.
 
 ### Added
 
+- `Xeno::FakeSlack` ships with `require "xeno/test_helper"`: a fake Slack Web API that records
+  the messages and cards the Slack channel posts, plus `Xeno::FakeSlack.signed_event` and
+  `signed_interaction` to send correctly signed events and button clicks, so an app can test
+  its Slack channel offline. Guide: docs/testing.md.
 - Memory: `agent/memory/<slot>.rb` declares a memory slot, named by the file, with a `scope`
   (`:session`, `:principal` or `:agent`), an optional `description` and `recall_limit`, and an
   `approval` policy for saving and forgetting. Records are rows of a new `xeno_memories` table in

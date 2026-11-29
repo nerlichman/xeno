@@ -1,7 +1,7 @@
 # Testing your agent
 
 xeno ships the same test engine its own suite runs on: a scripted fake model
-(`Xeno::FakeLLM`) and assertion helpers for the park/resume arc
+(`Xeno::FakeLLM`), a fake Slack (`Xeno::FakeSlack`) and assertion helpers for the park/resume arc
 (`Xeno::TestHelper`). Your agent tests run offline and cost nothing. The fake lives in
 a thread inside the test process, so even kill-and-resume scenarios work.
 
@@ -130,6 +130,66 @@ and `Xeno::Inputs.answer!(action, "tuesday")` resolve a parked action exactly th
 production channels do. Approvals and denials must come from the principal of the turn that
 asked (or, when the tool has an `approvers` policy, one it allows): the principal the session started with, or the
 one a follow-up message was sent with (`receive_message!(text, principal: ...)`).
+
+## Testing a Slack channel
+
+`Xeno::FakeSlack` stands in for Slack's Web API, so your Slack channel runs offline: signed
+events go in, and the messages and approval cards the agent posts come out. Like the fake model
+it is a small `webrick` server in a thread of the test process. Point the channel at it with
+`api_base`, then post events signed with the same secret the channel verifies with:
+
+```ruby
+class SlackChannelTest < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
+  include Xeno::TestHelper
+
+  setup do
+    Xeno.definition # load the agent first, so its own channel file does not replace this channel
+    @slack = Xeno::FakeSlack.new.start
+    @channel = Xeno.channel(:slack) do
+      signing_secret "test-secret"
+      bot_token "xoxb-test"
+    end
+    @channel.api_base(@slack.url)
+  end
+
+  teardown { @slack.stop }
+
+  test "a mention gets a reply in its thread" do
+    start_fake_llm { Xeno::FakeLLM.text("Order shipped.") }
+    event = { type: "event_callback",
+              event: { type: "app_mention", text: "<@UBOT> where is ORD-1?", channel: "C42",
+                       ts: "1000.1", user: "U7", team: "T1" } }
+
+    perform_enqueued_jobs do
+      post "/agent/v1/channels/slack/events", **Xeno::FakeSlack.signed_event(event, secret: "test-secret")
+    end
+
+    reply = @slack.posts.sole
+    assert_equal "C42", reply["channel"]
+    assert_equal "1000.1", reply["thread_ts"]
+    assert_equal "Order shipped.", reply["text"]
+  end
+end
+```
+
+`Xeno::FakeSlack.signed_event` and `signed_interaction` return the body and headers of a
+correctly signed request, for a button click use `signed_interaction` with a `block_actions`
+payload whose `response_url` is `"#{@slack.url}/response_url"`. They take `secret:` and an
+optional `timestamp:`, so a wrong secret or an old timestamp tests the refusal. The fake records:
+
+- `posts`: each `chat.postMessage` call (`"channel"`, `"thread_ts"`, `"text"`, `"blocks"`, plus
+  the `"authorization"` header and the `"ts"` it answered with). An approval card is a post with
+  `"blocks"`.
+- `updates`: each `chat.update` call. Script `update_responses` with `[ :rate_limited ]` to
+  answer the next one with a 429.
+- `interaction_responses`: what the channel answered to a click's `response_url`.
+- `file_downloads`: the `Authorization` header of each download of
+  `"#{@slack.url}/files/pixel.png"`, for attachment tests.
+
+`webrick` must be in your Gemfile's test group, as for the fake model. Stop the fake in
+teardown, and remove the channel you registered if other tests share the process
+(`Xeno::Channels.registry.delete(:slack)`).
 
 ## Testing durability itself
 

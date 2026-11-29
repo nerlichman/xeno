@@ -28,31 +28,13 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
   end
 
   def signed_post(payload, timestamp: Time.now.to_i, secret: SECRET)
-    body = JSON.generate(payload)
-    base = "v0:#{timestamp}:#{body}"
-    signature = "v0=#{OpenSSL::HMAC.hexdigest('sha256', secret, base)}"
-
     post "/agent/v1/channels/slack/events",
-      params: body,
-      headers: {
-        "Content-Type" => "application/json",
-        "X-Slack-Request-Timestamp" => timestamp.to_s,
-        "X-Slack-Signature" => signature
-      }
+      **Xeno::FakeSlack.signed_event(payload, secret: secret, timestamp: timestamp)
   end
 
   def signed_interaction(payload, timestamp: Time.now.to_i, secret: SECRET)
-    body = "payload=#{CGI.escape(JSON.generate(payload))}"
-    base = "v0:#{timestamp}:#{body}"
-    signature = "v0=#{OpenSSL::HMAC.hexdigest('sha256', secret, base)}"
-
     post "/agent/v1/channels/slack/events",
-      params: body,
-      headers: {
-        "Content-Type" => "application/x-www-form-urlencoded",
-        "X-Slack-Request-Timestamp" => timestamp.to_s,
-        "X-Slack-Signature" => signature
-      }
+      **Xeno::FakeSlack.signed_interaction(payload, secret: secret, timestamp: timestamp)
   end
 
   # Clicks come from the session's starter (U7, team T1) unless a test says otherwise.
@@ -91,6 +73,17 @@ class SlackChannelTest < ActionDispatch::IntegrationTest
         ts: ts, thread_ts: thread_ts, user: user, team: "T1"
       }.compact
     }
+  end
+
+  test "the fake ships with the public test helper and signs events the endpoint accepts" do
+    assert_same Xeno::FakeSlack, FakeSlack
+    request = Xeno::FakeSlack.signed_event({ type: "url_verification", challenge: "pub-1" }, secret: SECRET)
+    post "/agent/v1/channels/slack/events", **request
+    assert_equal "pub-1", JSON.parse(response.body)["challenge"]
+
+    forged = Xeno::FakeSlack.signed_event({ type: "url_verification", challenge: "x" }, secret: "other")
+    post "/agent/v1/channels/slack/events", **forged
+    assert_response :unauthorized
   end
 
   test "url_verification handshake echoes the challenge" do
