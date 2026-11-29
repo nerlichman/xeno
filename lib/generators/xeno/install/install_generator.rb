@@ -32,6 +32,7 @@ module Xeno
         create_file "agent/tools/.keep", ""
         copy_file "connection.rb.example", "agent/connections/connection.rb.example"
         copy_file "SKILL.md.example", "agent/skills/SKILL.md.example"
+        copy_file "memory.rb.example", "agent/memory/memory.rb.example"
       end
 
       def show_next_steps

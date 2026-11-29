@@ -81,6 +81,12 @@ when "new"
     File.join(root, "agent", "skills", "SKILL.md.example")
   )
 
+  FileUtils.mkdir_p(File.join(root, "agent", "memory"))
+  FileUtils.cp(
+    File.expand_path("../lib/generators/xeno/install/templates/memory.rb.example", __dir__),
+    File.join(root, "agent", "memory", "memory.rb.example")
+  )
+
   File.write(File.join(root, "AGENTS.md"), <<~AGENTS)
     # xeno agent app
 
@@ -109,6 +115,7 @@ when "new"
     - `agent/agent.rb`: model choice and provider keys (loaded from .env).
     - `agent/connections/`: remote MCP servers the agent can reach (one file per connection; see the .example there and docs/connections.md in the gem).
     - `agent/skills/`: instructions the model loads on demand, one `<name>/SKILL.md` folder each (see the .example there and docs/authoring.md in the gem).
+    - `agent/memory/`: what the agent remembers across conversations, one `<slot>.rb` file each (see the .example there and docs/authoring.md in the gem).
 
     xeno requires RubyLLM 2.2 (`ruby_llm >= 2.2.3, < 2.3`) and brings it in itself: do not add a different `ruby_llm` version to the Gemfile.
 
@@ -121,7 +128,7 @@ when "new"
 
   puts <<~DONE
     created #{name}/
-      agent/            your agent: agent.rb, instructions.md, tools/, connections/, skills/
+      agent/            your agent: agent.rb, instructions.md, tools/, connections/, skills/, memory/
       AGENTS.md         points coding agents at the gem's docs (CLAUDE.md includes it)
       Gemfile
       config.ru

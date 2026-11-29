@@ -1,0 +1,22 @@
+# A memory slot keeps what the agent should still know in a later conversation. To activate:
+# rename this file to <slot_name>.rb; the file name is the slot's name. Full guide: docs/authoring.md
+# in the xeno gem (`bundle show xeno`).
+#
+# The model saves and reads records with the tools <slot_name>__remember, __forget and __search.
+# Before each model call the saved records are shown to it outside the conversation, so compaction
+# never drops them.
+
+Xeno.memory do
+  # Written for the model: what belongs in this slot.
+  description "Standing preferences about how this person likes to work."
+
+  # Who shares the records: :principal (the person the turn runs as), :session (this session
+  # only) or :agent (everyone, in every session).
+  scope :principal
+
+  # The most bytes of records shown to the model before each call; the newest come first.
+  # recall_limit 4_000
+
+  # Gates saving and forgetting: :never (default), :once, :always, or a lambda.
+  # approval :always
+end
