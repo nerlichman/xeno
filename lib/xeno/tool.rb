@@ -55,14 +55,16 @@ module Xeno
           (superclass.respond_to?(:approval_declared?) && superclass.approval_declared?)
       end
 
-      # Who else may answer this tool's approvals. Only the requester, the person whose message
-      # started the turn that asked for the call, may approve or deny it; a truthy return lets
-      # someone else answer too:
+      # Who may answer this tool's approvals. Without this, only the requester, the person whose
+      # message started the turn that asked for the call, may approve or deny it. With it, the
+      # lambda alone decides: a truthy return lets the responder answer, and the requester is
+      # allowed only if the lambda says so.
       #
       #   approvers ->(ctx) { ctx.responder&.dig("user_id").in?(%w[U012AB3CD U045EF6GH]) }
       #
       # The lambda receives an ApprovalContext whose +responder+ is the principal answering and
-      # whose +principal+ is the requester. It runs for approvals and denials alike.
+      # whose +principal+ is the requester. It runs for approvals and denials alike, and one that
+      # raises refuses.
       def approvers(policy = nil)
         unless policy.nil?
           raise ArgumentError, "approvers takes a lambda" unless policy.respond_to?(:call)

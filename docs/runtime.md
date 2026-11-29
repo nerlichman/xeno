@@ -445,8 +445,9 @@ Authentication (the configured lambda) answers "who is this"; **ownership** answ
   `Xeno::Inputs` refuses an approval or denial from anyone else
   (`Xeno::ResponderRefused`; HTTP 403), whatever the door. Slack compares the user and
   workspace ids; everything else compares the whole principal, as ownership does. A
-  tool's or connection's `approvers` lambda widens it, and a principal it allows may use
-  `inputs` on a session it does not own. A turn with no principal skips the check.
+  tool's or connection's `approvers` lambda replaces it (the lambda alone decides, so the
+  requester answers only if it says so), and a principal it allows may use `inputs` on a
+  session it does not own. A turn with no principal skips the check.
   Questions take any answer.
 - Development with no lambda configured uses a fallback dev principal that matches
   everything (development only, and only via the fallback; a configured lambda is

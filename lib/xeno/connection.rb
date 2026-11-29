@@ -173,9 +173,9 @@ module Xeno
       @approval || :always
     end
 
-    # Who else may answer this connection's approvals, as Xeno::Tool.approvers: a lambda receiving
-    # an ApprovalContext with the qualified tool name and the +responder+. Without one, only the
-    # requester answers.
+    # Who may answer this connection's approvals, as Xeno::Tool.approvers: a lambda receiving
+    # an ApprovalContext with the qualified tool name and the +responder+. It replaces the default
+    # rule. Without one, only the requester answers.
     def approvers(policy = nil)
       unless policy.nil?
         raise ArgumentError, "approvers takes a lambda" unless policy.respond_to?(:call)

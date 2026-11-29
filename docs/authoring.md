@@ -203,16 +203,24 @@ and `principal`, the requester. A tool that declares RubyLLM's `requires_approva
 
 ### Who may answer
 
-Only the requester may approve or deny a call: the principal whose message started the turn.
-`approvers` lets others answer too:
+By default only the requester may approve or deny a call: the principal whose message started
+the turn. `approvers` replaces that rule. With it, the lambda alone decides who may answer:
 
 ```ruby
 approvers ->(ctx) { ctx.responder&.dig("role") == "finance" }
 ```
 
-The lambda gets the same `ApprovalContext`, with `responder` set to whoever is answering. It runs
-for approvals and denials alike, and a lambda that raises refuses. A turn with no principal
-takes an answer from anyone. Questions take an answer from anyone.
+The lambda gets the same `ApprovalContext`, with `responder` set to whoever is answering and
+`principal` set to the requester. It runs for approvals and denials alike, and a lambda that
+raises refuses. The requester may answer only if the lambda allows them, so this is how to say
+"someone else must approve":
+
+```ruby
+approvers ->(ctx) { ctx.responder != ctx.principal && ctx.responder&.dig("role") == "ops" }
+```
+
+To let the requester answer as well as others, include them in the lambda. A turn with no
+principal takes an answer from anyone. Questions take an answer from anyone.
 
 ### Questions
 
@@ -439,7 +447,7 @@ end
 - `recall_limit` is the most bytes of records shown to the model before each call (default
   4000). It is also the most one record can take; a longer one is refused when saved.
 - `approval` gates saving and forgetting, as for a tool (`:never` is the default, so the model
-  saves without asking). `approvers` says who else may answer, as for a tool. Searching never
+  saves without asking). `approvers` says who may answer, as for a tool. Searching never
   asks.
 
 The records are rows of `xeno_memories` in the app's own database, so they survive deploys and

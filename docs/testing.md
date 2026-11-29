@@ -128,7 +128,7 @@ including that attachments actually reached the provider payload.
 Denials and questions go through the same door: `Xeno::Inputs.deny!(action, principal: ...)`
 and `Xeno::Inputs.answer!(action, "tuesday")` resolve a parked action exactly the way
 production channels do. Approvals and denials must come from the principal of the turn that
-asked (or one an `approvers` policy allows): the principal the session started with, or the
+asked (or, when the tool has an `approvers` policy, one it allows): the principal the session started with, or the
 one a follow-up message was sent with (`receive_message!(text, principal: ...)`).
 
 ## Testing durability itself

@@ -37,7 +37,7 @@ module Xeno
   # +description+::   tells the model what belongs in the slot.
   # +recall_limit+::  the most bytes of records shown before each model call (default 4000).
   # +approval+::      the policy for remember and forget, as Xeno::Tool.approval (default +:never+).
-  # +approvers+::     who else may answer those approvals, as Xeno::Tool.approvers.
+  # +approvers+::     who may answer those approvals, as Xeno::Tool.approvers.
   class MemorySlot
     SCOPES = %i[session principal agent].freeze
     RECALL_LIMIT = 4_000
@@ -134,7 +134,7 @@ module Xeno
       @approval || :never
     end
 
-    # Who else may answer those approvals, as Xeno::Tool.approvers.
+    # Who may answer those approvals, as Xeno::Tool.approvers.
     def approvers(policy = nil)
       unless policy.nil?
         raise ArgumentError, "approvers takes a lambda" unless policy.respond_to?(:call)

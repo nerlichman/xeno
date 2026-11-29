@@ -140,6 +140,12 @@ what changed.
 
 ### Changed
 
+- `approvers` now replaces the default responder rule instead of adding to it. Without
+  `approvers`, only the requester may answer an approval, as before. With it, the policy alone
+  decides, so the requester can answer only if the policy allows them, and a policy that
+  excludes them stops them approving their own call. If you already use `approvers` and relied
+  on the requester always being able to answer, include them in the policy (`ctx.responder ==
+  ctx.principal`). A policy that raises still refuses.
 - Events have new names, in one shape: each item that runs and ends (a turn,
   a model call, a tool call, an interaction, a context compaction) starts with
   one event and ends with one `*.settled` event carrying an `outcome`, so

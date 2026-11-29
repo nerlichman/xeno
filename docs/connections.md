@@ -97,7 +97,7 @@ each person's turns run as them, so a call one teammate's message led to is thei
 and another teammate's click is refused until you widen the rule. A turn without a principal
 (single-tenant mode) takes an answer from anyone.
 
-An `approvers` lambda lets more people answer. It receives the ApprovalContext with the
+An `approvers` lambda replaces that rule: it alone decides who may answer, the requester included. It receives the ApprovalContext with the
 `responder` set to whoever is answering, and runs for approvals and denials alike:
 
 ```ruby

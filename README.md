@@ -130,7 +130,7 @@ GET  /agent/v1/sessions/:id/usage          tokens and cost
 GET  /agent/v1/health
 ```
 
-A message to a parked session can answer it in words, on every channel. An approval answers to its options by id, label or number, in any case: **approve** or **1** approves and **deny** or **2** denies the oldest open approval (from the person who asked, or someone its `approvers` policy allows). A number, a label or free text answers a question. Any other message, "yes" or "ok" included, is an ordinary message: from the person who asked, it withdraws the open requests (see Slack below).
+A message to a parked session can answer it in words, on every channel. An approval answers to its options by id, label or number, in any case: **approve** or **1** approves and **deny** or **2** denies the oldest open approval (from the person who asked, or whoever its `approvers` policy allows, when it has one). A number, a label or free text answers a question. Any other message, "yes" or "ok" included, is an ordinary message: from the person who asked, it withdraws the open requests (see Slack below).
 
 Events are append-only rows with a per-session index. Each turn, model call, tool call, approval or question, and compaction ends with one `*.settled` event carrying its `outcome` (`turn.settled`, `call.settled`, …); [docs/runtime.md](docs/runtime.md#events) lists them all. The stream endpoint serves Server-Sent Events (SSE) or NDJSON (`?format=ndjson`) and replays from any cursor (`?start_index=N`); the same table is your audit log.
 
@@ -176,7 +176,7 @@ When the agent parks on an approval, a Block Kit card lands in the thread: the t
 - any text answers a free-form question
 - any other reply from the person who asked withdraws the requests still open (the calls do not run) and the agent reads it in the same turn; anyone else's reply waits for the turn to end
 
-Anyone in a thread the agent owns may post, and each person's turns run as them. Only the person who asked can answer an approval: the one whose message started the turn that asked for the call. Anyone else's click gets a short note only they see and leaves the card in place, and their **approve** or **deny** reply waits like any other message of theirs. To let others answer, give the tool or connection an `approvers` policy ([docs/connections.md](docs/connections.md#who-may-answer)). Questions take an answer from anyone in the thread.
+Anyone in a thread the agent owns may post, and each person's turns run as them. Only the person who asked can answer an approval: the one whose message started the turn that asked for the call. Anyone else's click gets a short note only they see and leaves the card in place, and their **approve** or **deny** reply waits like any other message of theirs. To change who may answer, give the tool or connection an `approvers` policy, which replaces that rule ([docs/connections.md](docs/connections.md#who-may-answer)). Questions take an answer from anyone in the thread.
 
 While the agent works, a reply from the person whose turn it is joins that turn at the next model call. Replies post at turn completion by default; `stream_replies true` in the channel block opts into post-then-edit streaming.
 
@@ -243,7 +243,7 @@ Every knob is listed in [docs/configuration.md](docs/configuration.md).
 
 In development, with no lambda configured, the endpoints stay open so the dev UI and local `curl` work. In every other environment the absence of a checker is a 401.
 
-The principal is also the ownership boundary: a session belongs to the principal stamped at creation, and every session-scoped endpoint returns 404 for any other principal. A turn runs as the principal whose message started it: its tools and dynamic instructions see that principal (`principal` in a tool body, `context.principal` in `instructions.rb`), and on every channel only that principal answers the turn's approvals, unless an `approvers` policy lets someone else. Over HTTP that is always the session's owner; in a shared Slack thread it is whoever posted. See `docs/runtime.md` for the authorization rules.
+The principal is also the ownership boundary: a session belongs to the principal stamped at creation, and every session-scoped endpoint returns 404 for any other principal. A turn runs as the principal whose message started it: its tools and dynamic instructions see that principal (`principal` in a tool body, `context.principal` in `instructions.rb`), and on every channel only that principal answers the turn's approvals, unless an `approvers` policy decides otherwise. Over HTTP that is always the session's owner; in a shared Slack thread it is whoever posted. See `docs/runtime.md` for the authorization rules.
 
 ### Model registry
 

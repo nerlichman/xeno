@@ -5,10 +5,10 @@ module Xeno
   # action; when nothing on the turn still awaits input, the turn flips back to pending and the
   # resume job enqueues. A parked session holds no process — this is the only way back in.
   #
-  # Approvals answer to one rule on every door (Slack, HTTP, the dev UI): the +principal+ answering
-  # must be the requester, the principal of the turn that asked, unless the tool's or connection's
-  # +approvers+ policy lets them. A turn without a principal (single-tenant mode) skips the check.
-  # Questions take any answer.
+  # Approvals answer to one rule on every door (Slack, HTTP, the dev UI): without an +approvers+
+  # policy on the tool or connection, only the requester, the principal of the turn that asked,
+  # may answer. With one, the policy alone decides, and it may include the requester or not. A
+  # turn without a principal (single-tenant mode) skips the check. Questions take any answer.
   module Inputs # :nodoc:
     # What an approval offers, in the order its card shows them: the id a structured answer names,
     # the label on the button, and the decision it records. The Slack card, its text fallback and
@@ -53,15 +53,18 @@ module Xeno
       end
     end
 
-    # Whether +principal+ may answer +action+: the requester always may, a turn without a
-    # principal lets anyone, and otherwise the approvers policy decides.
+    # Whether +principal+ may answer +action+: a turn without a principal lets anyone; with an
+    # approvers policy the policy alone decides; otherwise only the requester may.
     def permitted?(action, principal, definition: Xeno.definition)
       requester = action.requester
-      requester.nil? || same_principal?(requester, principal) || approver?(action, principal, definition: definition)
+      return true if requester.nil?
+      return approver?(action, principal, definition: definition) if approvers_policy(action.tool_name, definition)
+
+      same_principal?(requester, principal)
     end
 
-    # Whether the tool's or connection's approvers policy lets +principal+ answer +action+. A
-    # raising policy refuses.
+    # Whether the tool's or connection's approvers policy lets +principal+ answer +action+, false
+    # when there is none. A raising policy refuses.
     def approver?(action, principal, definition: Xeno.definition)
       policy = approvers_policy(action.tool_name, definition)
       return false unless policy

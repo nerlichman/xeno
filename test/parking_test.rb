@@ -432,6 +432,47 @@ class ParkingTest < ActiveSupport::TestCase
     assert_equal "approved", open_turn.actions.sole.reload.status
   end
 
+  test "an approvers policy replaces the requester rule: the requester is refused unless the policy allows them" do
+    start_fake_llm(&charge_script)
+    policy = ->(ctx) { ctx.responder == { "user" => "bob" } }
+    ChargeCard.approvers(policy)
+    definition = TestDefinition.new(tools: { "charge_card" => ChargeCard })
+    _session, turn = start_session(definition, principal: { "user" => "alice" })
+    assert_equal :parked, Xeno::TurnRunner.new(turn, definition: definition).run
+    action = turn.actions.sole
+
+    assert_raises(Xeno::ResponderRefused) do
+      Xeno::Inputs.approve!(action, principal: { "user" => "alice" }, definition: definition)
+    end
+    assert_equal "pending_approval", action.reload.status, "the requester cannot approve their own call"
+    Xeno::Inputs.approve!(action, principal: { "user" => "bob" }, definition: definition)
+    assert_equal "approved", action.reload.status
+
+    ChargeCard.approvers(->(ctx) { ctx.responder.in?([ ctx.principal, { "user" => "bob" } ]) })
+    _session, second_turn = start_session(definition, principal: { "user" => "alice" })
+    assert_equal :parked, Xeno::TurnRunner.new(second_turn, definition: definition).run
+    Xeno::Inputs.approve!(second_turn.actions.sole, principal: { "user" => "alice" }, definition: definition)
+    assert_equal "approved", second_turn.actions.sole.reload.status, "a policy that names the requester allows them"
+  ensure
+    ChargeCard.remove_instance_variable(:@approvers)
+  end
+
+  test "a raising approvers policy refuses everyone, the requester included" do
+    start_fake_llm(&charge_script)
+    ChargeCard.approvers(->(_ctx) { raise "directory down" })
+    definition = TestDefinition.new(tools: { "charge_card" => ChargeCard })
+    _session, turn = start_session(definition, principal: { "user" => "alice" })
+    assert_equal :parked, Xeno::TurnRunner.new(turn, definition: definition).run
+    action = turn.actions.sole
+
+    assert_raises(Xeno::ResponderRefused) do
+      Xeno::Inputs.approve!(action, principal: { "user" => "alice" }, definition: definition)
+    end
+    assert_equal "pending_approval", action.reload.status
+  ensure
+    ChargeCard.remove_instance_variable(:@approvers)
+  end
+
   test "a turn that parks after its session was reset cancels instead of reopening the session" do
     resetting_gate = Class.new(Xeno::Tool) do
       def self.tool_name = "resetting_gate"
