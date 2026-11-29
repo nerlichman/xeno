@@ -2,7 +2,8 @@
 
 module Xeno
   # Fires one scheduled run: a fire-and-forget task-mode session under the app principal, enqueued
-  # by Solid Queue recurring entries or the dev dispatch endpoint.
+  # by Solid Queue recurring entries or the dev dispatch endpoint. A schedule with a +deliver_to+
+  # target records it on the session, and the run's final answer is posted there.
   #
   # At-least-once safe: queues redeliver, and recurring dedup covers only the enqueue. The dedup row
   # claims this job_id in the same transaction that opens the session, so a redelivered tick can
@@ -30,6 +31,7 @@ module Xeno
             principal: { "type" => "app", "schedule" => name },
             definition: definition
           )
+          session.update!(metadata: session.metadata.merge("deliver_to" => schedule.deliver_to)) if schedule.deliver_to
           turn = session.turns.order(:sequence).last
           row.update!(metadata: row.metadata.merge("session_id" => session.id, "turn_id" => turn.id))
         end

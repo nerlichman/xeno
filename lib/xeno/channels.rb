@@ -39,9 +39,19 @@ module Xeno
     end
 
     def deliver_completion(session, content)
-      for_session(session)&.deliver_completion(session, content)
+      if (target = scheduled_target(session))
+        channel_name, target_id = target.split(":", 2)
+        registry[channel_name.to_sym]&.deliver_to(target_id, content)
+      else
+        for_session(session)&.deliver_completion(session, content)
+      end
     rescue StandardError => e
       Rails.logger.warn("xeno: channel delivery failed for session #{session.id}: #{e.class}: #{e.message}")
+    end
+
+    # The "<channel>:<target>" a scheduled run's answer goes to, nil for any other session.
+    def scheduled_target(session)
+      session.metadata&.dig("deliver_to") if session.channel == "schedule"
     end
 
     def deliver_input_request(session, actions)

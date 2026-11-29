@@ -103,6 +103,12 @@ module Xeno
         post_message(channel: channel_id, thread_ts: thread_ts, text: content.to_s)
       end
 
+      # A scheduled run's final answer: a new message in the channel (or DM) named by +target+,
+      # outside any thread.
+      def deliver_to(target, content)
+        post_message(channel: target, thread_ts: nil, text: content.to_s)
+      end
+
       # One per content-bearing model reply when stream_replies is on: the runner pushes deltas, we
       # post-then-edit in the thread.
       def streamer_for(session)
@@ -548,7 +554,8 @@ module Xeno
       end
 
       def post_message(channel:, thread_ts:, text:, blocks: nil)
-        payload = { channel: channel, thread_ts: thread_ts, text: text }
+        payload = { channel: channel, text: text }
+        payload[:thread_ts] = thread_ts if thread_ts
         payload[:blocks] = blocks if blocks
         api_post("chat.postMessage", payload)
       end

@@ -9,6 +9,9 @@ what changed.
 
 ### Added
 
+- Schedules can deliver their answer: `deliver_to: "slack:C0123ABC"` in a schedule's front
+  matter posts the run's final answer to that Slack channel id as a new message when the run
+  completes. A schedule without it behaves as before. Guide: docs/authoring.md.
 - `Xeno::FakeSlack` ships with `require "xeno/test_helper"`: a fake Slack Web API that records
   the messages and cards the Slack channel posts, plus `Xeno::FakeSlack.signed_event` and
   `signed_interaction` to send correctly signed events and button clicks, so an app can test

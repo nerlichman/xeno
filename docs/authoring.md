@@ -338,11 +338,32 @@ Summarize the week's activity and post the highlights.
 - The file name is the schedule's name: `schedules/weekly_recap.md` is `weekly_recap`.
 - Each run is a new session that runs as `{ "type" => "app", "schedule" => "weekly_recap" }`.
 - A run cannot wait for a person, so a call that needs approval fails the run.
+- By default the run's answer stays in its session. `deliver_to:` also posts the final answer to a
+  channel: see below.
 - The schedule fires through Solid Queue's recurring tasks. A standalone app writes them at
   boot. A Rails app writes them to `config/recurring.yml` with `bin/rails xeno:schedules:sync`,
   run again after each change.
 - Development never fires on the clock. Trigger a run by name with
   `POST /agent/v1/dev/schedules/weekly_recap`.
+
+### Delivering the answer to a channel
+
+Add `deliver_to:` to the front matter, as the channel's name and a target joined by a colon:
+
+```markdown
+---
+cron: "0 8 * * 1"
+deliver_to: "slack:C0123ABC"
+---
+Write the weekly digest of orders and refunds.
+```
+
+When the run completes, its final answer is posted to that Slack channel (or DM) id as a new
+message, with the bot token of the `agent/channels/slack.rb` channel. The run still has no one to
+answer it, so a call that needs approval still fails the run. A run that fails posts
+nothing, and a post that fails is logged and does not fail the run. `xeno info` reports a
+`deliver_to` that is malformed (the schedule is left out) or names a channel the agent does not
+declare. A schedule without `deliver_to` behaves as before.
 
 ## Hooks and events
 

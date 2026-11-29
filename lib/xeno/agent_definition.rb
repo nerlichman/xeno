@@ -5,6 +5,7 @@ module Xeno
   # anything misplaced or broken. Discovery never raises — a broken agent directory yields a
   # definition whose diagnostics say exactly what is wrong (surfaced by `rake xeno:info`).
   class AgentDefinition
+    DELIVER_TO = /\A[a-z][a-z0-9_]*:\S+\z/
     SLOT_DIRS = %w[tools skills memory channels schedules hooks lib connections].freeze
     RESERVED_TOOL_NAMES = %w[ask_question connection_search connection_call load_skill].freeze
     TOOL_SLUG = /\A[a-z][a-z0-9_]*\z/
@@ -13,7 +14,7 @@ module Xeno
       def error? = level == :error
     end
 
-    Schedule = Struct.new(:name, :cron, :prompt, keyword_init: true)
+    Schedule = Struct.new(:name, :cron, :prompt, :deliver_to, keyword_init: true)
 
     # What agent/instructions.rb's block receives: the session and the principal the turn runs as.
     InstructionContext = Struct.new(:session, :principal, keyword_init: true)
@@ -56,6 +57,7 @@ module Xeno
       discover_tools
       discover_schedules
       discover_channels
+      check_schedule_targets
       discover_hooks
       discover_connections
       discover_skills
@@ -190,9 +192,10 @@ module Xeno
       Xeno::Tools.const_get(slug.camelize)
     end
 
-    # agent/schedules/*.md — YAML frontmatter with a cron: line, body is the task prompt. Compiled
-    # to Solid Queue recurring entries by `rake xeno:schedules:sync`; never fired on cadence in
-    # development.
+    # agent/schedules/*.md — YAML frontmatter with a cron: line, body is the task prompt, and an
+    # optional deliver_to: "<channel>:<target>" (for example "slack:C0123ABC") that posts the run's
+    # final answer there. Compiled to Solid Queue recurring entries by `rake xeno:schedules:sync`;
+    # never fired on cadence in development.
     def discover_schedules
       dir = root.join("schedules")
       return unless dir.directory?
@@ -217,7 +220,25 @@ module Xeno
           next
         end
 
-        schedules[slug] = Schedule.new(name: slug, cron: cron, prompt: prompt)
+        deliver_to = frontmatter["deliver_to"]
+        if !deliver_to.nil? && !(deliver_to.is_a?(String) && deliver_to.match?(DELIVER_TO))
+          error "schedules/#{file.basename}: `deliver_to:` must look like \"slack:C0123ABC\" (a channel name, a colon, a target)"
+          next
+        end
+
+        schedules[slug] = Schedule.new(name: slug, cron: cron, prompt: prompt, deliver_to: deliver_to)
+      end
+    end
+
+    # A schedule can only deliver through a channel the agent declares.
+    def check_schedule_targets
+      schedules.each_value do |schedule|
+        next unless schedule.deliver_to
+
+        name = schedule.deliver_to.split(":", 2).first
+        next if channels.key?(name)
+
+        warn_diag "schedules/#{schedule.name}.md: deliver_to names the #{name} channel, which agent/channels does not declare"
       end
     end
 

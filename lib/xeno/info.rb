@@ -71,7 +71,8 @@ module Xeno
         lines << "Schedules (#{definition.schedules.size}):"
         width = definition.schedules.keys.map(&:length).max
         definition.schedules.each do |schedule_name, schedule|
-          lines << "  #{schedule_name.ljust(width)}  #{schedule.cron}  — #{schedule.prompt.lines.first&.strip}"
+          target = " -> #{schedule.deliver_to}" if schedule.deliver_to
+          lines << "  #{schedule_name.ljust(width)}  #{schedule.cron}#{target}  — #{schedule.prompt.lines.first&.strip}"
         end
       end
 

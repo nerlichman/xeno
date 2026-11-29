@@ -85,6 +85,70 @@ class SchedulesTest < ActiveSupport::TestCase
     assert_equal [ "cancelled" ], outcomes(session, "interaction.settled"), "the prompt it opened is settled, not left open"
   end
 
+  # --- delivery to a channel ---
+
+  test "deliver_to is read from the front matter; a malformed one or an undeclared channel is reported" do
+    Dir.mktmpdir do |dir|
+      root = Pathname(dir)
+      root.join("schedules").mkpath
+      root.join("instructions.md").write("hi")
+      root.join("schedules/digest.md").write("---\ncron: \"0 8 * * 1\"\ndeliver_to: \"slack:C0123ABC\"\n---\nbody\n")
+      root.join("schedules/bad.md").write("---\ncron: \"0 8 * * 1\"\ndeliver_to: nowhere\n---\nbody\n")
+
+      definition = Xeno::AgentDefinition.load(root, name: "t")
+      assert_equal "slack:C0123ABC", definition.schedules["digest"].deliver_to
+      assert_nil definition.schedules["bad"]
+      messages = definition.diagnostics.map(&:message)
+      assert messages.any? { |m| m.include?("bad.md") && m.include?("`deliver_to:` must look like") }
+      assert messages.any? { |m| m.include?("digest.md") && m.include?("slack channel") }
+    end
+  end
+
+  test "a run with deliver_to posts its final answer to that channel, and one without posts nothing" do
+    Xeno.definition
+    slack = FakeSlack.new.start
+    Xeno.channel(:slack) do
+      signing_secret "s"
+      bot_token "xoxb-test"
+    end.api_base(slack.url)
+    start_fake_llm { |_body| FakeLLM.text("digest: 3 refunds this week") }
+    schedules = Xeno.definition.schedules
+    schedules["digest"] = Xeno::AgentDefinition::Schedule.new(
+      name: "digest", cron: "0 8 * * 1", prompt: "Write the digest.", deliver_to: "slack:C0DIGEST"
+    )
+
+    Xeno::ScheduleJob.perform_now("digest")
+
+    post = slack.posts.sole
+    assert_equal "C0DIGEST", post["channel"]
+    assert_equal "digest: 3 refunds this week", post["text"]
+    refute post.key?("thread_ts"), "a schedule's message starts a new message, not a thread"
+    assert_equal "slack:C0DIGEST", Xeno::Session.order(:id).last.metadata["deliver_to"]
+
+    Xeno::ScheduleJob.perform_now("weekly_recap")
+    assert_equal 1, slack.posts.size, "a schedule without a target delivers nothing"
+  ensure
+    schedules&.delete("digest")
+    slack&.stop
+    Xeno::Channels.registry.delete(:slack)
+  end
+
+  test "a target whose channel is not configured is skipped without failing the run" do
+    Xeno.definition
+    Xeno::Channels.registry.delete(:slack)
+    start_fake_llm { |_body| FakeLLM.text("done") }
+    schedules = Xeno.definition.schedules
+    schedules["digest"] = Xeno::AgentDefinition::Schedule.new(
+      name: "digest", cron: "0 8 * * 1", prompt: "Write the digest.", deliver_to: "slack:C0DIGEST"
+    )
+
+    Xeno::ScheduleJob.perform_now("digest")
+
+    assert_equal "completed", Xeno::Session.order(:id).last.turns.sole.status
+  ensure
+    schedules&.delete("digest")
+  end
+
   # --- the sync ---
 
   test "sync! writes managed entries, preserves foreign keys, skips development" do
