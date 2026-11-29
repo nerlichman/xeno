@@ -9,6 +9,15 @@ what changed.
 
 ### Added
 
+- Skills: `agent/skills/<name>/SKILL.md` in the open Agent Skills format, with `name` and
+  `description` in the front matter and the instructions as the body. The system prompt lists each
+  skill's name and description; the model loads one with the built-in `load_skill` tool, and can
+  read a file inside the skill's folder by its path. Reads cannot leave the folder, the result is
+  cut at `max_tool_result_bytes`, loading never needs approval, and skills never run code.
+  `xeno info` lists skills and reports a missing or invalid `SKILL.md`, a name that differs from
+  the folder, and a missing description. `xeno new` and the install generator add
+  `agent/skills/SKILL.md.example`. `load_skill` is now a reserved tool name. Guide:
+  docs/authoring.md.
 - MCP connections: `agent/connections/<name>.rb` declares a remote MCP server
   (Streamable HTTP or stdio, official `mcp` gem 1.10 to 1.12). A stdio server
   gets only the variables its `env:` sets plus a few basics such as `PATH` and `HOME`;

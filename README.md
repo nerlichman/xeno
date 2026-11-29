@@ -19,6 +19,9 @@ agent/
 │   └── get_weather.rb  # tool "get_weather" (class Xeno::Tools::GetWeather)
 ├── connections/
 │   └── linear.rb       # a remote MCP server the agent can search and call
+├── skills/
+│   └── invoices/
+│       └── SKILL.md    # instructions the model loads on demand
 ├── channels/
 │   └── slack.rb        # Slack; HTTP is built in
 ├── hooks/
@@ -29,7 +32,7 @@ agent/
 
 The path supplies the name; there are no `name:` fields. `xeno info` prints the resolved agent and flags anything misplaced.
 
-[docs/authoring.md](docs/authoring.md) describes each of these files, for you or a coding agent: tools, approvals, connections, schedules, hooks, memory and tests.
+[docs/authoring.md](docs/authoring.md) describes each of these files, for you or a coding agent: tools, approvals, connections, skills, schedules, hooks, memory and tests.
 
 ## Quick start
 

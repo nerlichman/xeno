@@ -105,7 +105,7 @@ Rules the runner keeps when it drives RubyLLM:
 ## Crashes during a tool call
 
 Tool calls are at-most-once. Just before a tool body runs (an authored tool,
-`connection_search` or `connection_call`, approved or not), the runner commits the
+`connection_search`, `connection_call` or `load_skill`, approved or not), the runner commits the
 action as `running` together with a fenced heartbeat. The result and its transcript
 row then commit together as `completed` (or `failed`, when the body raised). A replay
 that finds a `running` action never runs the call again: the action becomes
@@ -349,6 +349,11 @@ composable sources under `agent/`:
   A block that raises at resolve time logs a warning and the turn proceeds on the
   static instructions: dynamic instructions can degrade, never brick. Keep the
   block fast: it runs on every turn.
+
+An agent with skills (see authoring.md) also gets a paragraph at the end of the prompt that lists
+each skill's name and description, and a built-in `load_skill` tool that returns a skill's
+instructions or a file inside its folder. In development, an edit to a `.md` file under
+`agent/skills/` reloads the agent.
 
 ## Compaction
 

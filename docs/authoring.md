@@ -23,6 +23,11 @@ agent/
 │   └── charge_card.rb   # the tool "charge_card": class Xeno::Tools::ChargeCard
 ├── connections/
 │   └── linear.rb        # the connection "linear": Xeno.connection :linear
+├── skills/
+│   └── invoices/
+│       ├── SKILL.md     # the skill "invoices": instructions the model loads on demand
+│       └── references/
+│           └── tax_rules.md
 ├── channels/
 │   └── slack.rb         # the Slack channel: Xeno.channel :slack
 ├── schedules/
@@ -40,7 +45,9 @@ Naming rules:
 - `tools/charge_card.rb` must define `Xeno::Tools::ChargeCard`, a subclass of `Xeno::Tool`. The
   model calls the tool by the file name, `charge_card`.
 - `connections/linear.rb` must call `Xeno.connection :linear`, with the same name as the file.
-- `ask_question`, `connection_search` and `connection_call` are built-in tool names. A tool
+- `skills/invoices/SKILL.md` is the skill "invoices". The `name:` in its front matter must match
+  the folder.
+- `ask_question`, `connection_search`, `connection_call` and `load_skill` are built-in tool names. A tool
   file may not use them, and may not start with a connection's name followed by `__`.
 - Ruby files at the top of `agent/`, other than `agent.rb` and `instructions.rb`, are not
   loaded, and `xeno info` warns about them.
@@ -267,6 +274,41 @@ The model finds remote tools with the built-in `connection_search` tool and runs
 `connection_call`, as `linear__search_issues`. A connection's `approval` defaults to
 `:always`, and `approvers` works as for tools. [connections.md](connections.md) covers
 transports, timeouts, auth and errors.
+
+## Skills
+
+A skill is a folder of instructions the model reads only when a task needs them, in the open
+[Agent Skills](https://agentskills.io/specification) format, so skills written for other tools
+work here:
+
+```markdown
+---
+name: invoices
+description: Bills an order as a PDF. Use when someone asks for an invoice or a bill.
+---
+Read references/tax_rules.md for the customer's country, then bill the order.
+```
+
+- The folder name is the skill's name. The front matter needs `name` (lowercase letters, digits
+  and single hyphens, the same as the folder) and `description` (up to 1,024 characters). The
+  other fields in the format are read and ignored.
+- The system prompt lists each skill's name and description on every turn. Write the description
+  as what the skill does and the requests that should trigger it: it decides whether the model
+  ever loads the skill.
+- The model loads a skill with the built-in `load_skill` tool, which returns the instructions
+  without the front matter. Given a `file`, a path inside the skill's folder, it returns that
+  file instead, as `references/tax_rules.md` above. Keep `SKILL.md` short and move long material
+  into files like that.
+- Reads stay inside the skill's folder: absolute paths, `..` and links that lead out are refused.
+  Only text files are returned.
+- Loading is never gated by approval, and a skill never adds tools. Skills are instructions and
+  files only: xeno does not run a skill's scripts, so do not ship any for the model to run.
+- A load is an ordinary tool call: it has a `call.settled` event, runs at most once, and its
+  result is cut at `config.max_tool_result_bytes`.
+
+`xeno info` lists the skills and reports a folder with no `SKILL.md`, a name that differs from
+the folder, and a missing or empty description. A skill with a problem is left out; the rest
+still load.
 
 ## Schedules
 
