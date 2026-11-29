@@ -1,9 +1,9 @@
 # Changelog
 
 Format follows [Keep a Changelog](https://keepachangelog.com); versions follow
-[SemVer](https://semver.org). **xeno is on the `0.0.x` preview line: any release may
-change anything.** `0.1.0` will mark the first release we consider usable in anger:
-after the API has held still through early-adopter feedback.
+[SemVer](https://semver.org). **xeno is in beta and under active development. APIs may
+change between releases.** This changelog and [docs/upgrading.md](docs/upgrading.md) say
+what changed.
 
 ## [Unreleased]
 
@@ -312,7 +312,7 @@ after the API has held still through early-adopter feedback.
 
 **Upgrading from 0.0.1 requires a fresh database.** The migrations were squashed
 and the old stamps no longer exist, so there is no migration path forward: the
-`0.0.x` preview line reserves exactly this.
+`0.0.x` beta line reserves exactly this.
 
 ### Added
 

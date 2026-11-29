@@ -290,8 +290,8 @@ script/verify_upgrade.sh           # 0.0.2 apps upgraded to this checkout (needs
 
 Tests run against a scripted fake model server, with no network and no keys. The kill-and-resume arcs use real processes and real signals.
 
-## Status: preview (0.0.x)
+## Status: beta (0.0.x)
 
-xeno is an early preview with no production mileage yet; anything may change between 0.0.x releases. It runs on the released RubyLLM 2.2. `0.1.0` will mark the first release we consider stable enough to build on. See [CHANGELOG.md](CHANGELOG.md).
+xeno is in beta and under active development. APIs may change between releases. [CHANGELOG.md](CHANGELOG.md) and [docs/upgrading.md](docs/upgrading.md) say what changed. It runs on the released RubyLLM 2.2.
 
 MIT License.
