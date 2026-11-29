@@ -104,8 +104,7 @@ end
 The running server picks the file up, and `xeno info` now lists `charge_card`. `approval
 :always` makes the agent ask before every call.
 
-Edits to Ruby files under `agent/` apply from the next turn. After editing
-`instructions.md`, restart the server.
+Edits to files under `agent/`, `instructions.md` included, apply from the next turn.
 
 ### 5. Approve a call
 
@@ -229,9 +228,8 @@ bin/rails g xeno:tool ChargeCard
 ```
 
 This writes `agent/tools/charge_card.rb` with a placeholder body. Replace it with the tool from
-[step 4 of the standalone path](#4-add-a-tool-that-asks-first). In development, edits to Ruby
-files under `agent/` apply from the next turn; after editing `instructions.md`, restart the
-server.
+[step 4 of the standalone path](#4-add-a-tool-that-asks-first). In development, edits to files
+under `agent/`, `instructions.md` included, apply from the next turn.
 
 ### 6. Approve a call
 

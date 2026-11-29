@@ -251,6 +251,8 @@ what changed.
 
 ### Fixed
 
+- In development, an edit to `agent/instructions.md` alone reloads the agent. It
+  used to wait for a restart or an edit to a Ruby file under `agent/`.
 - The dev UI shows message content as text. It used `simple_format`, which
   keeps tags such as `<img>` and `<a>`, so a tool result could load a remote
   image or show a link the moment the page opened. The page also loads tool

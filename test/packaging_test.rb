@@ -63,6 +63,28 @@ class PackagingTest < ActiveSupport::TestCase
     end
   end
 
+  test "a standalone app in development reloads after an edit to instructions.md alone" do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "agent"))
+      instructions = File.join(dir, "agent", "instructions.md")
+      File.write(instructions, "Before.")
+      File.utime(Time.now - 60, Time.now - 60, instructions)
+      env = { "BUNDLE_GEMFILE" => File.join(ROOT, "Gemfile"), "XENO_SKIP_MODEL_REFRESH" => "1",
+              "RAILS_ENV" => "development", "DATABASE_URL" => nil, "XENO_DATABASE" => nil }
+      script = <<~RUBY
+        require "xeno/standalone"
+        Xeno.rails_app
+        File.write(#{instructions.inspect}, "After.")
+        puts "reloads: " + Rails.application.reloader.check!.to_s
+      RUBY
+      output, status = Open3.capture2e(env, RbConfig.ruby, "-rbundler/setup", "-I", File.join(ROOT, "lib"), "-e", script,
+                                       chdir: dir)
+
+      assert status.success?, output
+      assert_includes output, "reloads: true"
+    end
+  end
+
   # Boots a standalone app in +dir+ in production, where it eager-loads, on its own SQLite file
   # whatever database this suite runs on.
   def boot_in_production(dir)

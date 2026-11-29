@@ -92,7 +92,7 @@ end
 - It runs each time a turn is staged, so keep it fast. If it raises, xeno logs a warning and
   the turn uses `instructions.md` alone.
 - Changes reach the next turn once the app reloads the agent. In development, an edit to a
-  Ruby file under `agent/` does that; an edit to `instructions.md` alone needs a restart.
+  Ruby file under `agent/` or to `instructions.md` does that.
 
 ## Tools
 

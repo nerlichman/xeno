@@ -336,8 +336,8 @@ shows a model and two tools for it.
 ## Instructions
 
 The system prompt is resolved again at every turn stage, so the first turn after a restart
-or a deploy uses the edited files. In development, an edit to a Ruby file under `agent/`
-also reloads the agent; an edit to `instructions.md` alone waits for a restart. Two
+or a deploy uses the edited files. In development, an edit to a Ruby file under `agent/` or to
+`instructions.md` also reloads the agent. Two
 composable sources under `agent/`:
 
 - `instructions.md`: the static always-on prompt.

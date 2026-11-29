@@ -18,6 +18,8 @@ module Xeno
         %w[schedules channels connections hooks skills lib].each do |dir|
           autoloader.ignore(agent_root.join(dir))
         end
+        # Rails watches only .rb files under an autoload dir, so name instructions.md itself.
+        app.config.watchable_files << agent_root.join("instructions.md").to_s
       end
     end
 
