@@ -129,7 +129,7 @@ A message to a parked session can answer it in words, on every channel. An appro
 
 Events are append-only rows with a per-session index. Each turn, model call, tool call, approval or question, and compaction ends with one `*.settled` event carrying its `outcome` (`turn.settled`, `call.settled`, …); [docs/runtime.md](docs/runtime.md#events) lists them all. The stream endpoint serves Server-Sent Events (SSE) or NDJSON (`?format=ndjson`) and replays from any cursor (`?start_index=N`); the same table is your audit log.
 
-`GET /agent/v1/sessions/:id/usage` reports the session's tokens and cost, summed from the per-attempt usage ledger — the same numbers the budgets enforce (retries count; compaction never shrinks them). The dev UI shows the same panel.
+`GET /agent/v1/sessions/:id/usage` reports the session's tokens and cost, summed from the per-attempt usage ledger, the same numbers the budgets enforce (retries count; compaction never shrinks them). The dev UI shows the same panel.
 
 ## Connections
 
@@ -146,7 +146,7 @@ Xeno.connection :linear do
 end
 ```
 
-Remote tools stay out of the model's toolset: the model finds them with the built-in `connection_search` tool and runs them with `connection_call` as `linear__search_issues`, so the context stays small however many connections you declare. Every tool result, remote or authored, is cut at `config.max_tool_result_bytes` (100 KB by default), with a note the model reads. The connection's `approval` policy (default `:always`) gates every call with the same parking machinery as authored tools — the approval record carries the qualified tool name and the model's arguments, and a resumed session reconnects on its own. [docs/connections.md](docs/connections.md) has the full guide.
+Remote tools stay out of the model's toolset: the model finds them with the built-in `connection_search` tool and runs them with `connection_call` as `linear__search_issues`, so the context stays small however many connections you declare. Every tool result, remote or authored, is cut at `config.max_tool_result_bytes` (100 KB by default), with a note the model reads. The connection's `approval` policy (default `:always`) gates every call with the same parking machinery as authored tools; the approval record carries the qualified tool name and the model's arguments, and a resumed session reconnects on its own. [docs/connections.md](docs/connections.md) has the full guide.
 
 ## Slack
 
@@ -162,9 +162,9 @@ end
 
 Standalone apps load these from `.env`; in a Rails app, `Rails.application.credentials` works here too.
 
-Point your Slack app's Events API **and** Interactivity Request URL at `POST /agent/v1/channels/slack/events` — one URL serves both. xeno verifies signatures in constant time, answers the URL handshake, dedupes retries, and acks inside Slack's 3-second window. Mentions and direct messages start sessions, and each thread is one session. A later mention in the thread continues it; with `thread_replies true` (below), any reply does.
+Point your Slack app's Events API **and** Interactivity Request URL at `POST /agent/v1/channels/slack/events`; one URL serves both. xeno verifies signatures in constant time, answers the URL handshake, dedupes retries, and acks inside Slack's 3-second window. Mentions and direct messages start sessions, and each thread is one session. A later mention in the thread continues it; with `thread_replies true` (below), any reply does.
 
-When the agent parks on an approval, a Block Kit card lands in the thread — the tool's label and preview with **Approve**/**Deny** buttons. Questions with choices get option buttons the same way. A click resolves the request as the clicking user and replaces the card with the outcome; buttons, thread replies, and the dev UI can never double-resolve the same request. Thread replies follow the plain-text protocol every channel shares:
+When the agent parks on an approval, a Block Kit card lands in the thread: the tool's label and preview with **Approve**/**Deny** buttons. Questions with choices get option buttons the same way. A click resolves the request as the clicking user and replaces the card with the outcome; buttons, thread replies, and the dev UI can never double-resolve the same request. Thread replies follow the plain-text protocol every channel shares:
 
 - **approve** or **deny** (any case), or **1** or **2**, settles an approval
 - a number ("2") or a label ("tuesday") picks a choice
@@ -175,7 +175,7 @@ Anyone in a thread the agent owns may post, and each person's turns run as them.
 
 While the agent works, a reply from the person whose turn it is joins that turn at the next model call. Replies post at turn completion by default; `stream_replies true` in the channel block opts into post-then-edit streaming.
 
-Files shared in the thread become attachments the model can read — add the `files:read` scope to your Slack app. Size and type caps apply (see below); a file over the caps is skipped with a logged warning while the message still lands.
+Files shared in the thread become attachments the model can read; add the `files:read` scope to your Slack app. Size and type caps apply (see below); a file over the caps is skipped with a logged warning while the message still lands.
 
 `thread_replies true` in the channel block opts into thread continuity: once the agent owns a thread, bare replies continue the session without mentioning the bot again. Your Slack app then also needs the `message.channels` event subscription and `channels:history` scope (`message.groups`/`groups:history` for private channels). Replies that mention anyone are left to the mention flow, and a thread the agent doesn't own is never picked up.
 
@@ -197,7 +197,7 @@ Standalone apps get ActiveStorage automatically (files under `storage/files`). I
 
 ## Testing your agent
 
-`require "xeno/test_helper"` gives your suite the same engine xeno's own tests run on: `Xeno::FakeLLM`, a scripted offline stand-in for the model, and assertions for the park/resume arc (`assert_parked`, `agent_reply`). Script the model per test, drive the agent exactly like production does, and assert your tools' side effects — fully offline. The worked example is in [docs/testing.md](docs/testing.md).
+`require "xeno/test_helper"` gives your suite the same engine xeno's own tests run on: `Xeno::FakeLLM`, a scripted offline stand-in for the model, and assertions for the park/resume arc (`assert_parked`, `agent_reply`). Script the model per test, drive the agent exactly like production does, and assert your tools' side effects, fully offline. The worked example is in [docs/testing.md](docs/testing.md).
 
 ## Schedules
 

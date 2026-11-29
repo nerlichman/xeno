@@ -1,7 +1,7 @@
 Xeno.configure do |config|
   # HTTP auth is FAIL-CLOSED: outside development, every endpoint except health and the Slack
   # webhook returns 401 until you set this. The lambda receives the request; return something
-  # falsy to reject, or a truthy value to accept — whatever you return becomes the principal:
+  # falsy to reject, or a truthy value to accept: whatever you return becomes the principal:
   # sessions it creates belong to it, and the turns its messages start run as it (visible to
   # tools and approval lambdas).
   #

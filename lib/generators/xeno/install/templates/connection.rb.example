@@ -2,7 +2,7 @@
 # To activate: rename this file to <connection_name>.rb (the filename must match the declared
 # name) and adjust. Full guide: docs/connections.md in the xeno gem (`bundle show xeno`).
 #
-# The model does NOT see remote tools directly — it finds them with the built-in
+# The model does NOT see remote tools directly; it finds them with the built-in
 # connection_search tool (your `description` is what it searches) and runs them with
 # connection_call as <connection>__<tool>, e.g. linear__search_issues.
 
@@ -22,7 +22,7 @@ Xeno.connection :linear do
   # remote tool (with a boot warning).
   allow %w[search_issues get_issue create_comment]
 
-  # Gates every call through this connection: :always (default — remote tools are someone
+  # Gates every call through this connection: :always (default; remote tools are someone
   # else's code), :once (one approval covers later calls to that tool for the session, whatever
   # their arguments), :never, or a lambda that can decide without a human:
   # approval ->(ctx) { ctx.tool_name.end_with?("create_comment") ? :approve : true }

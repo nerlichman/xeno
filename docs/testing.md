@@ -79,7 +79,7 @@ class ChargeCardTest < ActiveSupport::TestCase
   test "charging parks for approval and runs once when approved" do
     start_fake_llm do |body|
       if Xeno::FakeLLM.tool_result?(body)
-        Xeno::FakeLLM.text("Done — charged $42.")
+        Xeno::FakeLLM.text("Done: charged $42.")
       else
         Xeno::FakeLLM.tool_call("charge_card", { amount_cents: 4200 })
       end
@@ -102,7 +102,7 @@ class ChargeCardTest < ActiveSupport::TestCase
     end
 
     assert_turn_finished(session)
-    assert_equal "Done — charged $42.", agent_reply(session)
+    assert_equal "Done: charged $42.", agent_reply(session)
   end
 end
 ```
@@ -111,18 +111,18 @@ The script block sees every request body the model would: use the predicates
 (`tool_result?`, `tool_result_count`, `tool_result_in_current_turn?`,
 `last_user_content`, `well_formed_tool_calls?`) to branch, and return either
 `Xeno::FakeLLM.text(...)`, `Xeno::FakeLLM.tool_call(...)`, or a full Chat Completions
-envelope when you need one. `fake.requests` records every parsed body for assertions
-— including that attachments actually reached the provider payload.
+envelope when you need one. `fake.requests` records every parsed body for assertions,
+including that attachments actually reached the provider payload.
 
 ## The helpers
 
-- `start_fake_llm { |body| ... }` — boots the fake, wires RubyLLM, cleans up after the
+- `start_fake_llm { |body| ... }`: boots the fake, wires RubyLLM, cleans up after the
   test. Returns the fake.
-- `assert_parked(session, tool: nil)` — asserts the session is waiting and returns the
+- `assert_parked(session, tool: nil)`: asserts the session is waiting and returns the
   pending action. For connection calls, `tool:` is the qualified
   `<connection>__<tool>` name.
-- `agent_reply(session)` — the agent's latest text reply, `nil` before any.
-- `assert_turn_finished(session, status: "completed")` — the latest turn's terminal
+- `agent_reply(session)`: the agent's latest text reply, `nil` before any.
+- `assert_turn_finished(session, status: "completed")`: the latest turn's terminal
   state.
 
 Denials and questions go through the same door: `Xeno::Inputs.deny!(action, principal: ...)`
@@ -133,8 +133,8 @@ one a follow-up message was sent with (`receive_message!(text, principal: ...)`)
 
 ## Testing durability itself
 
-You usually don't need to — the gem's suite already proves the park → kill -9 →
-resume arc — but the pieces are public: park with a gated tool, run the resume with a
+You usually don't need to: the gem's suite already proves the park → kill -9 →
+resume arc, but the pieces are public: park with a gated tool, run the resume with a
 fresh `perform_enqueued_jobs` (or a new process; the fake survives killed workers),
 and assert your tool's side effect happened exactly once. Scripted usage
 (`Xeno::FakeLLM.text("hi", usage: { prompt: 9000, completion: 100 })`) drives budget

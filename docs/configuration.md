@@ -1,9 +1,8 @@
 # Configuration reference
 
 Every knob on `Xeno.configure`. Standalone apps configure in `agent/agent.rb`;
-mounted apps use `config/initializers/xeno.rb`. The mechanics behind these knobs
-— claims, heartbeats, budget and compaction semantics — are documented in
-[runtime.md](runtime.md).
+mounted apps use `config/initializers/xeno.rb`. The mechanics behind these knobs (claims, heartbeats, budget and
+compaction semantics) are documented in [runtime.md](runtime.md).
 
 ```ruby
 Xeno.configure do |config|
@@ -70,13 +69,13 @@ anywhere but Slack (the bot token is sent to Slack's own hosts only).
 | `stream_poll_interval` | `0.25` | Seconds between event-stream polls. |
 | `stream_catch_up_batch` | `500` | Max events per poll; bounds catch-up reads on long sessions. |
 | `stream_max_duration` | `nil` | Hard cap (seconds) on one stream connection. `nil`: until the session ends. |
-| `stream_shutdown_check` | `nil` | Lambda: "is the server shutting down?" — open streams close when true. `nil` detects Puma's graceful stop. |
+| `stream_shutdown_check` | `nil` | Lambda: "is the server shutting down?" Open streams close when true. `nil` detects Puma's graceful stop. |
 
 ## Deploys
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `stopping_check` | `nil` | Lambda: "is the worker shutting down?" — probed between steps; a true return releases the claim and re-enqueues. `nil` asks the queue adapter. |
+| `stopping_check` | `nil` | Lambda: "is the worker shutting down?" Probed between steps; a true return releases the claim and re-enqueues. `nil` asks the queue adapter. |
 
 ## Standalone concurrency
 
@@ -94,12 +93,12 @@ concurrent turn (the job thread and its heartbeat beater), one per web thread,
 plus headroom for Solid Queue's own machinery.
 
 An app that ships its own `config/queue.yml`, or sets `SOLID_QUEUE_CONFIG`,
-keeps full control — the gem then writes nothing.
+keeps full control: the gem then writes nothing.
 
 ### Fiber workers (opt-in, high fan-out)
 
 Solid Queue 1.7 can run executions as fibers on one reactor thread, and nothing
-in the turn path blocks the reactor — hundreds of parked-on-IO turns cost one
+in the turn path blocks the reactor: hundreds of parked-on-IO turns cost one
 thread. It changes execution-state isolation for the whole app, so it stays
 opt-in. Three steps:
 

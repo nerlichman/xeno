@@ -86,7 +86,7 @@ when "new"
 
     Everything you author lives in `agent/`:
 
-    - `agent/tools/` — one tool per file; the file path derives the tool name and the constant is namespaced to match:
+    - `agent/tools/`: one tool per file; the file path derives the tool name and the constant is namespaced to match:
 
           # agent/tools/charge_card.rb → tool "charge_card"
           class Xeno::Tools::ChargeCard < Xeno::Tool
@@ -99,13 +99,13 @@ when "new"
             end
           end
 
-    - `agent/instructions.md` — the always-on system prompt.
-    - `agent/agent.rb` — model choice and provider keys (loaded from .env).
-    - `agent/connections/` — remote MCP servers the agent can reach (one file per connection; see the .example there and docs/connections.md in the gem).
+    - `agent/instructions.md`: the always-on system prompt.
+    - `agent/agent.rb`: model choice and provider keys (loaded from .env).
+    - `agent/connections/`: remote MCP servers the agent can reach (one file per connection; see the .example there and docs/connections.md in the gem).
 
     xeno requires RubyLLM 2.2 (`ruby_llm >= 2.2.3, < 2.3`) and brings it in itself: do not add a different `ruby_llm` version to the Gemfile.
 
-    After any change under `agent/`, run `xeno info` — it prints the resolved agent and flags misnamed or misplaced files. `xeno server` runs the app; the dev chat UI is at /agent/dev.
+    After any change under `agent/`, run `xeno info`; it prints the resolved agent and flags misnamed or misplaced files. `xeno server` runs the app; the dev chat UI is at /agent/dev.
   AGENTS
 
   File.write(File.join(root, "CLAUDE.md"), <<~CLAUDE)
@@ -126,13 +126,13 @@ when "new"
       xeno server       # http://localhost:3000 → /agent/dev
   DONE
 when "server"
-  abort "no config.ru here — run inside an app created with `xeno new`" unless File.exist?("config.ru")
+  abort "no config.ru here: run inside an app created with `xeno new`" unless File.exist?("config.ru")
 
   ENV["SOLID_QUEUE_IN_PUMA"] ||= "1"
   require "xeno/standalone"
   exec "bundle", "exec", "puma", "-C", Xeno::Standalone.puma_config_path, "config.ru"
 when "info"
-  abort "no config.ru here — run inside an app created with `xeno new`" unless File.exist?("config.ru")
+  abort "no config.ru here, run inside an app created with `xeno new`" unless File.exist?("config.ru")
 
   # The keys in .env, as config.ru loads them for `xeno server`.
   begin

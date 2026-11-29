@@ -13,7 +13,7 @@ what changed.
   (Streamable HTTP or stdio, official `mcp` gem 1.10 or 1.11). A stdio server
   gets only the variables its `env:` sets plus a few basics such as `PATH` and `HOME`;
   `inherit_env: true` hands it the whole environment. Remote tools
-  stay out of the toolset — the model discovers them with the built-in
+  stay out of the toolset; the model discovers them with the built-in
   `connection_search` tool and runs them with `connection_call` under
   `<connection>__<tool>` names. Connection-level approval policies gate every
   call (default `:always`), the approval record carries the qualified name and
@@ -74,7 +74,7 @@ what changed.
   `assert_turn_finished`). `start_fake_llm` puts RubyLLM's Ollama api base
   back after each test. Guide with a worked example: docs/testing.md.
 - Per-session usage surface: `GET /v1/sessions/:id/usage` and a dev UI panel
-  report tokens and cost summed from the per-attempt ledger — the same rows
+  report tokens and cost summed from the per-attempt ledger, the same rows
   the budgets enforce, so retries count and compaction never shrinks them.
 - Inbound attachments: multipart `files` on the HTTP endpoints, a file picker
   in the dev UI, and Slack file shares (`files:read` scope) become RubyLLM
@@ -99,7 +99,7 @@ what changed.
   text protocol is unchanged and stays the fallback.
 - Tools can describe their calls for approval cards: `self.label(arguments)`
   (one line) and `self.preview(arguments)` (a short block of text). The dev UI
-  and Slack render both as written — clamped, escaped, never formatted (Slack
+  and Slack render both as written: clamped, escaped, never formatted (Slack
   uses `plain_text`), with the raw arguments kept visible in the dev UI as the
   record of what was approved. Defaults degrade to the previous
   name-plus-arguments rendering.

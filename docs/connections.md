@@ -1,7 +1,7 @@
 # Connections: remote tools over MCP
 
 A connection declares a remote [MCP](https://modelcontextprotocol.io) server whose tools the
-agent can discover and call. Authored tools stay the right choice for your own domain — they
+agent can discover and call. Authored tools stay the right choice for your own domain; they
 call your models and policies directly. Connections are for capabilities that already live
 behind an MCP server: an issue tracker, a docs index, an internal service.
 
@@ -43,19 +43,19 @@ end
 Remote tools do not join the model's toolset. Declaring any connection adds exactly two
 framework tools, however many connections and remote tools exist:
 
-- `connection_search(query)` — returns matching tools with their qualified name, description,
+- `connection_search(query)`: returns matching tools with their qualified name, description,
   and parameter schema. Matching runs over tool names, tool descriptions, and your connection
   `description`. Every search emits a `connection.searched` event.
-- `connection_call(tool, arguments)` — runs one discovered tool by its qualified name.
+- `connection_call(tool, arguments)`: runs one discovered tool by its qualified name.
 
-Qualified names are `<connection>__<tool>` — `linear__search_issues`. The boot check refuses
+Qualified names are `<connection>__<tool>`, for example `linear__search_issues`. The boot check refuses
 authored tools whose names would collide with a connection's namespace, and `connection_call`
 refuses tools outside the admitted (`allow`/`block`) surface.
 
 ## Approvals
 
 The connection's `approval` policy gates every call through it, per underlying tool, in the
-authored-tool shape: `:always`, `:once`, `:never`, or a lambda. **The default is `:always`** —
+authored-tool shape: `:always`, `:once`, `:never`, or a lambda. **The default is `:always`**:
 remote tools are someone else's code; a connection opts into less.
 
 The approval record and its events carry the qualified tool name and the model-authored
@@ -68,8 +68,8 @@ tool wait at once, each needs its own answer and a denial among them wins. When 
 arguments need separate decisions (another amount, another project), use `:always` or a lambda
 that looks at the arguments.
 
-A lambda receives the ApprovalContext (`session`, `turn`, `tool_name` — qualified,
-`arguments`, `principal` — the turn's) and may decide without a human:
+A lambda receives the ApprovalContext (`session`, `turn`, `tool_name` (qualified),
+`arguments`, `principal` (the turn's)) and may decide without a human:
 
 ```ruby
 approval ->(ctx) do
@@ -85,13 +85,13 @@ end
 runs. These returns work in authored-tool approval lambdas too.
 
 **Treat `ctx.arguments` as untrusted.** The schema belongs to the remote server, so read
-nested fields defensively (`dig`, explicit casts) — a malicious or buggy server can declare
+nested fields defensively (`dig`, explicit casts): a malicious or buggy server can declare
 one shape and the model can send another.
 
 ### Who may answer
 
 Only the requester may approve or deny a call: the principal whose message started the turn
-that asked for it. That holds on every door — Slack buttons, `POST /v1/sessions/:id/inputs`,
+that asked for it. That holds on every door: Slack buttons, `POST /v1/sessions/:id/inputs`,
 the dev UI, and a message on any channel that says approve or deny. In a shared Slack thread
 each person's turns run as them, so a call one teammate's message led to is theirs to answer,
 and another teammate's click is refused until you widen the rule. A turn without a principal
@@ -115,7 +115,7 @@ session belongs to someone else; every other endpoint still answers 404.
 ## Auth
 
 `headers { ... }` and `auth { ... }` (a bearer token) resolve fresh on every connection
-attempt and live only in the transport — never persisted, never in an event payload, never
+attempt and live only in the transport, never persisted, never in an event payload, never
 shown to the model. Source them from ENV or your credential store.
 
 Interactive OAuth consent is not in this release; the `auth` block is the seam where it will
@@ -125,8 +125,8 @@ land.
 
 Nothing about a connection is serialized into session state. The client lives per process and
 connects on first use; a parked session holds no connection at all, and a resume in a fresh
-process re-discovers and reconnects on its own. `:stdio` children die with the process —
-parking or killing a worker orphans nothing — and a connection attempt that fails closes the
+process re-discovers and reconnects on its own. `:stdio` children die with the process,
+parking or killing a worker orphans nothing, and a connection attempt that fails closes the
 child it started. A hung handshake fails after `connect_timeout`, though the SDK's handshake
 asks twice.
 
@@ -138,11 +138,11 @@ model reads that its outcome is unknown (see "Crashes during a tool call" in
 
 ## Errors
 
-Every failure — server down or unreachable, HTTP 401, unknown tool, arguments failing the
-server's schema, a tool body raising server-side — becomes an error tool result the model can
-read and recover from. It never crashes the turn. A call that never reached the server — a
+Every failure (server down or unreachable, HTTP 401, unknown tool, arguments failing the
+server's schema, a tool body raising server-side) becomes an error tool result the model can
+read and recover from. It never crashes the turn. A call that never reached the server (a
 stdio child that had died, an HTTP connection that would not open, a session the server had
-dropped — retries once on a fresh connection before giving up.
+dropped) retries once on a fresh connection before giving up.
 
 A call that may have reached the server is never sent again, since that could run it twice.
 When it times out, or the connection breaks before the answer arrives (an HTTP 5xx, or an
@@ -170,7 +170,7 @@ an approval card.
 ## Approval cards
 
 Connection tools get a generic card: the qualified name with the first scalar arguments as
-the label, the full arguments pretty-printed as the preview. Authored tools can do better —
+the label, the full arguments pretty-printed as the preview. Authored tools can do better:
 see `Xeno::Tool.label`/`.preview`. Slack renders the label and preview as plain text, so
 nothing a remote server or the model writes into them can format the card.
 
@@ -182,7 +182,7 @@ it is stored, ending with a note the model reads, and `connection_search` holds 
 description to 2 KB and each parameter schema to 16 KB (see "Tool result size" in
 [runtime.md](runtime.md)). When a remote tool floods the context, narrow it at the server, or
 author a wrapper tool that stores the payload outside the model's context and projects the
-fields you need — then `block` the original.
+fields you need; then `block` the original.
 
 ## Not yet
 
