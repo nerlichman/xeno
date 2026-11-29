@@ -10,7 +10,7 @@ what changed.
 ### Added
 
 - MCP connections: `agent/connections/<name>.rb` declares a remote MCP server
-  (Streamable HTTP or stdio, official `mcp` gem 1.10 or 1.11). A stdio server
+  (Streamable HTTP or stdio, official `mcp` gem 1.10 to 1.12). A stdio server
   gets only the variables its `env:` sets plus a few basics such as `PATH` and `HOME`;
   `inherit_env: true` hands it the whole environment. Remote tools
   stay out of the toolset; the model discovers them with the built-in
@@ -199,7 +199,7 @@ what changed.
   as denied. Calls that never started still run on recovery, and model calls
   stay at-least-once. Before, a call interrupted mid-body ran again.
 - Dependencies admit only the minor releases the suite has run on: `ruby_llm`
-  `>= 2.2.3, < 2.3` and `mcp` `>= 1.10, < 1.12`. The caps widen in patch
+  `>= 2.2.3, < 2.3` and `mcp` `>= 1.10, < 1.13`. The caps widen in patch
   releases, each once the upgrade is tested. `xeno new` pins `xeno` to the
   minor release that made the app (`gem "xeno", "~> 0.1.0"` from any 0.1
   release) instead of writing a bare `gem "xeno"`.

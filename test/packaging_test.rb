@@ -17,7 +17,7 @@ class PackagingTest < ActiveSupport::TestCase
 
   test "the gemspec admits only the minor releases the suite has run on" do
     assert_admits "ruby_llm", admitted: %w[2.2.3 2.2.9], refused: %w[2.2.2 2.3.0 3.0.0]
-    assert_admits "mcp", admitted: %w[1.10.0 1.11.0 1.11.4], refused: %w[1.9.0 1.12.0 2.0.0]
+    assert_admits "mcp", admitted: %w[1.10.0 1.11.0 1.12.0 1.12.4], refused: %w[1.9.0 1.13.0 2.0.0]
   end
 
   test "xeno new pins the app to the minor release that made it" do

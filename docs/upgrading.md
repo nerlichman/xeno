@@ -44,7 +44,7 @@ bundle update xeno ruby_llm
 
 xeno requires Rails 8.1.4.1 or newer; if Bundler says so, add `rails` to the update. The
 dependencies admit only the minor releases xeno was tested on: `ruby_llm >= 2.2.3, < 2.3` and
-`mcp >= 1.10, < 1.12`. A newer minor of either waits for a xeno release that admits it.
+`mcp >= 1.10, < 1.13`. A newer minor of either waits for a xeno release that admits it.
 
 If your `AGENTS.md` or `CLAUDE.md` says never to unpin, bump or remove the `ruby_llm` git ref
 (the 0.0.2 scaffold wrote that line, and its install generator suggested it), delete it: a
