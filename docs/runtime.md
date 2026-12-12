@@ -44,8 +44,10 @@ claim! (CAS) → clean crash artifacts → loop:
 
 Rules the runner keeps when it drives RubyLLM:
 
-1. Never `complete` (a turn must bound its model calls) or `run_tools` (no approval
-   gate, no per-call action checkpoint). The runner IS the loop.
+1. Never `complete` (a turn must bound its model calls) or `run_tools`. The runner runs
+   each tool call itself: it records who decided an approval and when, marks the call
+   started before its body runs so it runs at most once, and writes the action row in
+   the same transaction as the result. The runner IS the loop.
 2. A process killed during a streamed model call can leave a blank assistant row
    (`before_message` persists it before the HTTP call). RubyLLM does not count a blank
    row as a reply and leaves it out of requests; trailing blank assistant rows are

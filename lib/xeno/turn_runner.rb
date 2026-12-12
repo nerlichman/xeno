@@ -2,9 +2,10 @@
 
 module Xeno
   # Drives one turn to completion or to a park, checkpointing every move in the database. Uses
-  # RubyLLM's decomposed loop — `generate`, self-executed tools, `add_message` injection — and never
-  # `run_tools` (no approval gate, no per-call checkpoint) or `complete` (a turn must bound its
-  # model calls).
+  # RubyLLM's decomposed loop (`generate`, self-executed tools, `add_message` injection) and never
+  # `complete` (a turn must bound its model calls) or `run_tools`: the runner records who decided
+  # each approval and when, marks each call started before its body runs, and writes the action
+  # row in the same transaction as the result.
   #
   # Invariants:
   # - A tool call is marked started, fenced on the claim token, before its body runs, and its
