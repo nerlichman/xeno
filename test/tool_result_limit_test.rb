@@ -18,6 +18,14 @@ class ToolResultLimitTest < ActiveSupport::TestCase
     end
   end
 
+  class Page < Xeno::Tool
+    description "Returns a page."
+
+    def execute
+      "p" * 2_000
+    end
+  end
+
   setup do
     @tail = Xeno.config.compaction_tail_turns
   end
@@ -53,6 +61,27 @@ class ToolResultLimitTest < ActiveSupport::TestCase
     assert stored.valid_encoding?
     assert_equal stored, session.chat.messages_association.find_by(role: "tool").content
     assert_equal stored, fake.requests.last["messages"].find { |m| m["role"] == "tool" }["content"]
+  end
+
+  test "a host's RubyLLM context budget leaves the results xeno sends as stored" do
+    previous = RubyLLM.config.context_budget
+    RubyLLM.config.context_budget = { window: 1_000, per_request: 0.5 } # 1,000 characters a request
+    fake = start_fake_llm do |body|
+      case body["messages"].count { |m| m["role"] == "tool" }
+      when 0 then FakeLLM.tool_call("page", {}, id: "call_page_1")
+      when 1 then FakeLLM.tool_call("page", {}, id: "call_page_2")
+      else FakeLLM.text("read both")
+      end
+    end
+    definition = TestDefinition.new(tools: { "page" => Page })
+    session = Xeno::Session.open!(message: "read two pages", definition: definition)
+    assert_equal :completed, run_turn(session, definition)
+
+    sent = fake.requests.flat_map { |request| request["messages"].select { |m| m["role"] == "tool" } }
+    assert_equal 3, sent.size
+    assert sent.all? { |m| m["content"] == "p" * 2_000 }, "every request carries each result as stored"
+  ensure
+    RubyLLM.config.context_budget = previous
   end
 
   test "a connection call's oversized result is cut the same way, whatever client served it" do

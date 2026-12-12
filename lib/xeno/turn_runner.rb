@@ -96,9 +96,12 @@ module Xeno
 
     # assume_model_exists and protocol are not persisted on the chat record — every process
     # re-applies them from the definition before the first to_llm build (which with_tools triggers).
+    # A host's config.context_budget is cleared: requests carry the transcript as stored, held to
+    # size by max_tool_result_bytes and compaction.
     def prepare_chat
       @chat.apply_runtime_options!(definition.config.model_options)
       @chat.with_tools(Xeno::AskQuestion, *definition.tool_classes, *framework_tools.values)
+      @chat.with_context_budget(nil)
     end
 
     # The built-in tools an agent gets by declaring something: connection_search and

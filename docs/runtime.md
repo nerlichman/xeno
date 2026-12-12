@@ -144,6 +144,9 @@ a note the model reads:
 the result would pass the cap, saying how many. A cap, not a transform: whatever fits
 passes through as the tool returned it. `nil` turns it off.
 
+RubyLLM's `config.context_budget` does not apply to an agent's chat: every request carries
+the results as stored, and a long history is compacted instead.
+
 ## Parking
 
 A blocking action (unapproved gated tool, unanswered `ask_question`) flips the action

@@ -293,6 +293,9 @@ what changed.
 
 ### Fixed
 
+- A host app's RubyLLM `config.context_budget` no longer changes what an agent sends. With
+  `per_request` set, tool results could reach the model as a short note in place of the
+  result, while the transcript kept them whole.
 - In development, an edit to `agent/instructions.md` alone reloads the agent. It
   used to wait for a restart or an edit to a Ruby file under `agent/`.
 - The dev UI shows message content as text. It used `simple_format`, which
